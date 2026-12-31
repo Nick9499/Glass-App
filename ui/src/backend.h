@@ -220,6 +220,7 @@ private:
     bool m_lyricsFound = false;
     bool m_lyricsLoading = false;
     int m_lyricsReqSeq = 0;
+    int m_searchReqSeq = 0;
     QString m_lastLyricsTrackKey;
 
     QTimer m_pollTimer;

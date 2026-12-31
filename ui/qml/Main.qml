@@ -1054,15 +1054,42 @@ ApplicationWindow {
                         color: Qt.rgba(1,1,1,0.09); border.width: 1; border.color: searchBox.activeFocus ? "#1db954" : Qt.rgba(1,1,1,0.14)
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 8
+                            Timer {
+                                id: searchDebounce
+                                interval: 320
+                                repeat: false
+                                onTriggered: music.search(searchBox.text)
+                            }
                             TextInput {
                                 id: searchBox; Layout.fillWidth: true; color: "#fff"; font.family: "Inter"; font.pixelSize: 13
-                                onAccepted: music.search(text)
+                                onTextChanged: {
+                                    if (text.trim().length === 0) {
+                                        searchDebounce.stop()
+                                        music.search("")
+                                    } else {
+                                        searchDebounce.restart()
+                                    }
+                                }
+                                onAccepted: {
+                                    searchDebounce.stop()
+                                    music.search(text)
+                                }
                                 Text { visible: searchBox.text.length === 0; text: "Search tracks, artists, albums (Ctrl+K)…"; color: Qt.rgba(1,1,1,0.42); font.family: "Inter"; font.pixelSize: 13 }
+                            }
+                            Rectangle {
+                                visible: searchBox.text.length > 0
+                                Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 12
+                                color: clearSearchM.containsMouse ? Qt.rgba(1,1,1,0.20) : Qt.rgba(1,1,1,0.10)
+                                Text { anchors.centerIn: parent; text: "×"; color: "#f5f5f7"; font.pixelSize: 14 }
+                                MouseArea {
+                                    id: clearSearchM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: { searchBox.text = ""; searchBox.forceActiveFocus() }
+                                }
                             }
                             Rectangle {
                                 Layout.preferredWidth: 68; Layout.preferredHeight: 28; radius: 8; color: "#1db954"
                                 Text { anchors.centerIn: parent; text: "Search"; color: "#0b0f0c"; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.search(searchBox.text) }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { searchDebounce.stop(); music.search(searchBox.text) } }
                             }
                         }
                     }

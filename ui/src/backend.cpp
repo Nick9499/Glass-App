@@ -397,16 +397,31 @@ void MusicBackend::likeTrack(const QString &trackId, bool currentlyLiked) {
 
 void MusicBackend::search(const QString &query) {
     if (m_mockMode) return;
-    const QJsonObject res = request({
-        {QStringLiteral("cmd"), QStringLiteral("search")},
-        {QStringLiteral("query"), query},
-    }, 8000);
-    if (res.value(QStringLiteral("ok")).toBool()) {
-        m_searchTracks = res.value(QStringLiteral("tracks")).toArray().toVariantList();
+    const QString trimmed = query.trimmed();
+    const int seq = ++m_searchReqSeq;
+    if (trimmed.isEmpty()) {
+        m_searchTracks.clear();
         emit listsChanged();
-    } else {
-        setStatus(res.value(QStringLiteral("error")).toString(QStringLiteral("Search failed")));
+        return;
     }
+    std::thread([this, trimmed, seq]() {
+        const QJsonObject res = request({
+            {QStringLiteral("cmd"), QStringLiteral("search")},
+            {QStringLiteral("query"), trimmed},
+        }, 8000);
+        const bool ok = res.value(QStringLiteral("ok")).toBool();
+        const QVariantList tracks = res.value(QStringLiteral("tracks")).toArray().toVariantList();
+        const QString err = res.value(QStringLiteral("error")).toString(QStringLiteral("Search failed"));
+        QMetaObject::invokeMethod(this, [this, ok, tracks, err, seq]() {
+            if (seq != m_searchReqSeq) return; // ignore stale response
+            if (ok) {
+                m_searchTracks = tracks;
+                emit listsChanged();
+            } else {
+                setStatus(err);
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 void MusicBackend::loadPlaylists() {
