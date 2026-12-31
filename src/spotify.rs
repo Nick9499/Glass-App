@@ -106,7 +106,9 @@ fn curl_request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str
         args.push(f.to_string());
     }
 
-    let mut child = Command::new(platform::curl_bin())
+    let mut curl_cmd = Command::new(platform::curl_bin());
+    platform::hide_console(&mut curl_cmd);
+    let mut child = curl_cmd
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

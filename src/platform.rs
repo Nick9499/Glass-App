@@ -125,14 +125,16 @@ pub fn find_soloist_bin() -> Option<String> {
     // Check PATH fallback
     let probe = if cfg!(windows) { "where" } else { "which" };
     let name = if cfg!(windows) { "soloist.exe" } else { "soloist" };
-    if Command::new(probe)
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    if hide_console(
+        Command::new(probe)
+            .arg(name)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .status()
+    .map(|s| s.success())
+    .unwrap_or(false)
     {
         return Some(name.to_string());
     }
@@ -141,4 +143,15 @@ pub fn find_soloist_bin() -> Option<String> {
 
 pub fn curl_bin() -> &'static str {
     if cfg!(windows) { "curl.exe" } else { "curl" }
+}
+
+/// Prevent console window popups when spawning CLI tools on Windows.
+pub fn hide_console(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }

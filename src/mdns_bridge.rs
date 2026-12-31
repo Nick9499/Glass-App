@@ -77,7 +77,9 @@ mod imp {
     fn get_local_ipv4s(lan_ip: Ipv4Addr) -> Vec<Ipv4Addr> {
         let mut ips = BTreeSet::new();
         ips.insert(lan_ip);
-        if let Ok(out) = Command::new("ipconfig")
+        let mut ipcfg = Command::new("ipconfig");
+        crate::platform::hide_console(&mut ipcfg);
+        if let Ok(out) = ipcfg
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()

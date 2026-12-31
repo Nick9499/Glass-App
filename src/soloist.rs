@@ -39,9 +39,18 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn ws_reachable() -> bool {
+    let Ok(addr) = SOLOIST_WS.parse::<std::net::SocketAddr>() else { return false };
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
+}
+
 fn ctl(args: &[&str]) -> Option<String> {
+    if !ws_reachable() {
+        return None;
+    }
     let bin = platform::find_soloist_bin()?;
     let mut cmd = Command::new(bin);
+    platform::hide_console(&mut cmd);
     cmd.arg("ctl");
     for a in args {
         cmd.arg(a);
@@ -200,6 +209,10 @@ pub fn spawn_watcher(shared: Arc<Mutex<SoloistState>>) {
                 thread::sleep(Duration::from_secs(5));
                 continue;
             };
+            if !ws_reachable() {
+                thread::sleep(Duration::from_secs(3));
+                continue;
+            }
             // Seed initial snapshot immediately before streaming events
             if let Some(snap) = ctl(&["now", "--json"])
                 && let Some(st) = parse_playback_state(snap.trim(), expiry)
@@ -208,7 +221,9 @@ pub fn spawn_watcher(shared: Arc<Mutex<SoloistState>>) {
                 *cur = st;
             }
 
-            let Ok(mut child) = Command::new(&bin)
+            let mut trace_cmd = Command::new(&bin);
+            platform::hide_console(&mut trace_cmd);
+            let Ok(mut child) = trace_cmd
                 .args(["ctl", "trace", "-w", SOLOIST_WS])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())

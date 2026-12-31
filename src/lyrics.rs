@@ -231,7 +231,9 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
         )
     };
 
-    let out = Command::new(platform::curl_bin())
+    let mut curl_cmd = Command::new(platform::curl_bin());
+    crate::platform::hide_console(&mut curl_cmd);
+    let out = curl_cmd
         .args(["-sS", "--max-time", "6", "-A", "GlassMusic/0.2", &url])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -267,7 +269,9 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
 fn fetch_search_fallback(artist: &str, title: &str) -> String {
     let q = format!("{} {}", artist, title);
     let url = format!("https://lrclib.net/api/search?q={}", oauth::url_encode(&q));
-    let Ok(out) = Command::new(platform::curl_bin())
+    let mut curl_cmd = Command::new(platform::curl_bin());
+    crate::platform::hide_console(&mut curl_cmd);
+    let Ok(out) = curl_cmd
         .args(["-sS", "--max-time", "6", "-A", "GlassMusic/0.2", &url])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
