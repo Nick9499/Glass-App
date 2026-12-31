@@ -95,35 +95,38 @@ ApplicationWindow {
             GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.06, 0.09, 0.96) }
         }
 
-        // Dynamic blurred album-art backdrop (Apple Music immersive wash)
+        // Dynamic deeply blurred album-art backdrop (downsampled before blur for Apple Music–grade wash)
         Image {
             id: bgArtSrc
-            anchors.fill: parent
+            width: 220
+            height: 220
             visible: false
             layer.enabled: true
             source: music.artUrl
+            sourceSize: Qt.size(220, 220)
             fillMode: Image.PreserveAspectCrop
             smooth: true
             asynchronous: true
         }
         MultiEffect {
             anchors.fill: parent
+            anchors.margins: -28
             visible: !music.miniMode && music.artUrl.length > 0
             source: bgArtSrc
             blurEnabled: true
             blur: 1.0
             blurMax: 64
-            saturation: 0.42
-            brightness: -0.22
-            opacity: 0.62
+            saturation: 0.55
+            brightness: -0.26
+            opacity: 0.72
         }
         Rectangle {
             anchors.fill: parent
             visible: !music.miniMode && music.artUrl.length > 0
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0.04, 0.05, 0.08, 0.34) }
-                GradientStop { position: 0.5; color: Qt.rgba(0.04, 0.05, 0.08, 0.24) }
-                GradientStop { position: 1.0; color: Qt.rgba(0.03, 0.04, 0.07, 0.58) }
+                GradientStop { position: 0.0; color: Qt.rgba(0.04, 0.05, 0.08, 0.40) }
+                GradientStop { position: 0.5; color: Qt.rgba(0.04, 0.05, 0.08, 0.34) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.03, 0.04, 0.07, 0.62) }
             }
         }
 
