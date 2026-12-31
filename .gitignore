@@ -1,0 +1,32 @@
+# Rust
+/target/
+Cargo.lock
+
+# CMake / Qt build outputs
+ui/build/
+ui/build-win/
+dist/
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.user
+
+# Local secrets & runtime caches (NEVER commit!)
+auth.json
+*.key
+*.pem
+credentials/
+cache/
+normalization.txt
+
+# Editor & temp backups
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
