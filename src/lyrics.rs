@@ -196,7 +196,30 @@ fn plain_to_json(plain: &str) -> String {
     arr
 }
 
-fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) -> Option<String> {
+fn is_non_latin_lang(lang: &str) -> bool {
+    let base = lang.split(['-', '_']).next().unwrap_or(lang).to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "hi" | "pa" | "mr" | "bn" | "gu" | "ta" | "te" | "kn" | "ml" | "ur" | "ne" | "sa" | "si"
+            | "or" | "as" | "ja" | "ko" | "zh" | "yue" | "ar" | "fa" | "he" | "ru" | "uk" | "el" | "th"
+    )
+}
+
+fn has_native_script(s: &str) -> bool {
+    s.chars().any(|c| {
+        let u = c as u32;
+        (0x0900..=0x0DFF).contains(&u) // Indic (Devanagari, Gurmukhi, Bengali, Gujarati, Tamil, Telugu, etc.)
+            || (0x0600..=0x06FF).contains(&u) // Arabic / Urdu / Persian
+            || (0x0590..=0x05FF).contains(&u) // Hebrew
+            || (0x0400..=0x04FF).contains(&u) // Cyrillic
+            || (0x0E00..=0x0E7F).contains(&u) // Thai
+            || (0x3040..=0x30FF).contains(&u) // Japanese Kana
+            || (0x4E00..=0x9FFF).contains(&u) // CJK Kanji/Hanzi
+            || (0xAC00..=0xD7AF).contains(&u) // Korean Hangul
+    })
+}
+
+fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) -> Option<(String, bool)> {
     let dur_secs = duration_ms / 1000;
     let mut url = format!(
         "https://lyricsplus.binimum.org/v2/lyrics/get?title={}&artist={}",
@@ -224,6 +247,9 @@ fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) ->
     }
     let body = String::from_utf8_lossy(&out.stdout);
     let ltype = json::get_top_str(&body, "type").unwrap_or_default();
+    let lang = json::get_top_raw(&body, "metadata")
+        .and_then(|m| json::get_top_str(&m, "language"))
+        .unwrap_or_default();
     let lyrics_raw = json::get_top_raw(&body, "lyrics")?;
     let items = json::split_array(&lyrics_raw);
     if items.is_empty() {
@@ -233,10 +259,14 @@ fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) ->
     let mut arr = String::from("[");
     let mut count = 0usize;
     let mut any_words = false;
+    let mut any_native = false;
     for it in items {
         let text = json::get_top_str(it, "text").unwrap_or_default();
         if text.trim().is_empty() {
             continue;
+        }
+        if has_native_script(&text) {
+            any_native = true;
         }
         let time_ms = json::get_top_i64(it, "time").unwrap_or(0).max(0) as u64;
         let duration_ms = json::get_top_i64(it, "duration").unwrap_or(0).max(0) as u64;
@@ -287,10 +317,14 @@ fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) ->
         return None;
     }
     let is_word = any_words && ltype.eq_ignore_ascii_case("word");
-    Some(format!(
-        "{{\"ok\":true,\"found\":true,\"synced\":true,\"word_synced\":{},\"lines\":{}}}",
-        if is_word { "true" } else { "false" },
-        arr
+    let is_romanized_non_latin = is_non_latin_lang(&lang) && !any_native;
+    Some((
+        format!(
+            "{{\"ok\":true,\"found\":true,\"synced\":true,\"word_synced\":{},\"lines\":{}}}",
+            if is_word { "true" } else { "false" },
+            arr
+        ),
+        is_romanized_non_latin,
     ))
 }
 
@@ -316,15 +350,18 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
     }
 
     // 1. Try true syllable/word-level lyrics via LyricsPlus (Apple Music TTML)
-    if let Some(word_payload) = fetch_lyricsplus(primary_artist, title, album, duration_ms) {
-        let _ = fs::write(&disk_file, &word_payload);
+    let lp_res = fetch_lyricsplus(primary_artist, title, album, duration_ms);
+    if let Some((ref word_payload, is_romanized)) = lp_res
+        && !is_romanized
+    {
+        let _ = fs::write(&disk_file, word_payload);
         if let Ok(mut map) = cache.lock() {
             map.insert(cache_key, CachedLyrics { json_payload: word_payload.clone() });
         }
-        return word_payload;
+        return word_payload.clone();
     }
 
-    // 2. Fallback to LRCLIB line-level synced lyrics
+    // 2. Fallback to LRCLIB (also used when LyricsPlus returned romanized text for a non-Latin language)
     let dur_secs = duration_ms / 1000;
     let url = if dur_secs > 0 {
         format!(
@@ -350,7 +387,7 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
         .stderr(Stdio::null())
         .output();
 
-    let payload = match out {
+    let lrclib_payload = match out {
         Ok(o) if o.status.success() => {
             let body = String::from_utf8_lossy(&o.stdout);
             if let Some(synced) = json::get_top_str(&body, "syncedLyrics")
@@ -366,6 +403,18 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
             }
         }
         _ => "{\"ok\":true,\"found\":false,\"synced\":false,\"word_synced\":false,\"lines\":[]}".to_string(),
+    };
+
+    // If LyricsPlus returned romanized text, prefer LRCLIB only when LRCLIB has real native script;
+    // otherwise keep LyricsPlus word-synced lyrics.
+    let payload = if let Some((lp_payload, true)) = lp_res {
+        if has_native_script(&lrclib_payload) {
+            lrclib_payload
+        } else {
+            lp_payload
+        }
+    } else {
+        lrclib_payload
     };
 
     if payload.contains("\"found\":true") {
