@@ -1,12 +1,18 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPainterPath>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QRegion>
+#include <QStandardPaths>
+#include <QTcpSocket>
 #include <QTimer>
 
 #ifdef HAVE_KF6_WS
@@ -47,8 +53,59 @@ int main(int argc, char *argv[]) {
     parser.process(app);
 
     const bool isShot = parser.isSet(shotOpt);
+    const bool isMock = parser.isSet(mockOpt) || isShot;
     const bool isWayland = QGuiApplication::platformName().startsWith(QStringLiteral("wayland"));
-    MusicBackend backend(parser.isSet(mockOpt) || isShot, parser.value(viewOpt), parser.isSet(miniOpt));
+
+#ifdef Q_OS_WIN
+    auto portOpen = [](quint16 port) {
+        QTcpSocket s;
+        s.connectToHost(QStringLiteral("127.0.0.1"), port);
+        return s.waitForConnected(150);
+    };
+    auto startHidden = [](const QString &exe, const QStringList &args, const QString &wd) {
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        QString cmd = QLatin1Char('"') + QDir::toNativeSeparators(exe) + QLatin1Char('"');
+        for (const QString &a : args) {
+            if (a.contains(QLatin1Char(' '))) cmd += QLatin1String(" \"") + a + QLatin1Char('"');
+            else cmd += QLatin1Char(' ') + a;
+        }
+        std::wstring cmdW = cmd.toStdWString();
+        std::wstring wdW = QDir::toNativeSeparators(wd).toStdWString();
+        if (CreateProcessW(nullptr, cmdW.data(), nullptr, nullptr, FALSE,
+                           CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
+                           wd.isEmpty() ? nullptr : wdW.c_str(), &si, &pi)) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+    };
+    if (!isMock) {
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QString localData = qEnvironmentVariable("LOCALAPPDATA");
+        if (!localData.isEmpty() && !portOpen(8912)) {
+            const QString soloistExe = QDir(localData).filePath(QStringLiteral("glassmusic/soloist.exe"));
+            if (QFileInfo::exists(soloistExe)) {
+                startHidden(soloistExe, {
+                    QStringLiteral("-n"), QStringLiteral("Glass Music (Lossless)"),
+                    QStringLiteral("--integrator-name"), QStringLiteral("glassmusic"),
+                    QStringLiteral("--ws"), QStringLiteral("127.0.0.1:8912"),
+                    QStringLiteral("--cache-size"), QStringLiteral("1024"),
+                }, QFileInfo(soloistExe).absolutePath());
+            }
+        }
+        if (!portOpen(43822)) {
+            const QString daemonExe = QDir(appDir).filePath(QStringLiteral("glassmusicd.exe"));
+            if (QFileInfo::exists(daemonExe)) {
+                startHidden(daemonExe, {}, appDir);
+            }
+        }
+    }
+#endif
+
+    MusicBackend backend(isMock, parser.value(viewOpt), parser.isSet(miniOpt));
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("music"), &backend);

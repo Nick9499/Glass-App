@@ -1,0 +1,172 @@
+name: Release Builds
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows (Setup.exe + Portable.zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Qt 6.8.3 (MSVC)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2022_64"
+          modules: "qtshadertools"
+          cache: true
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build, deploy, zip, and create installer
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\Inno Setup 6;$env:PATH"
+          ./scripts/build-windows.ps1 -QtDir "$env:Qt6_DIR" -Zip
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/GlassMusic-Setup.exe
+            dist/GlassMusic-Windows-Portable.zip
+
+  linux:
+    name: Linux (AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Qt 6 & build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build build-essential pkg-config curl libfuse2t64 \
+            qt6-base-dev qt6-declarative-dev qt6-shadertools-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls \
+            qml6-module-qtquick-effects qml6-module-qtquick-layouts \
+            libkf6windowsystem-dev
+
+      - name: Build Rust daemon
+        run: cargo build --release
+
+      - name: Build Qt 6 UI
+        run: |
+          cmake -S ui -B ui/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build ui/build -j$(nproc)
+
+      - name: Assemble AppDir & build AppImage
+        run: |
+          set -euo pipefail
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          cp target/release/glassmusicd AppDir/usr/bin/glassmusicd
+          cp ui/build/glassmusic-ui AppDir/usr/bin/glassmusic-ui-bin
+
+          cat > AppDir/usr/bin/glassmusic-ui <<'EOF'
+          #!/usr/bin/env bash
+          HERE="$(cd "$(dirname "$0")" && pwd)"
+          if [ -z "${XDG_RUNTIME_DIR:-}" ]; then export XDG_RUNTIME_DIR="/tmp"; fi
+          if [ ! -S "${XDG_RUNTIME_DIR}/glassmusic.sock" ]; then
+            "$HERE/glassmusicd" >/dev/null 2>&1 &
+            DAEMON_PID=$!
+            trap 'kill "$DAEMON_PID" 2>/dev/null || true' EXIT
+            sleep 0.4
+          fi
+          "$HERE/glassmusic-ui-bin" "$@"
+          EOF
+          chmod +x AppDir/usr/bin/glassmusic-ui
+
+          cat > AppDir/usr/share/applications/glassmusic.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Glass Music
+          Comment=Liquid Glass Spotify player
+          Exec=glassmusic-ui
+          Icon=glassmusic
+          Categories=AudioVideo;Audio;Player;
+          Terminal=false
+          EOF
+
+          # Generate a simple placeholder icon if none exists in repo
+          if [ -f ui/assets/icon.png ]; then
+            cp ui/assets/icon.png AppDir/usr/share/icons/hicolor/256x256/apps/glassmusic.png
+          else
+            python3 -c "
+          import zlib, struct
+          w = h = 256
+          raw = bytearray()
+          for y in range(h):
+              raw.append(0)
+              for x in range(w):
+                  dx, dy = x - 128, y - 128
+                  if dx*dx + dy*dy <= 112*112:
+                      raw += bytes([29, 185, 84, 255])
+                  else:
+                      raw += bytes([14, 17, 24, 255])
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+          png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(bytes(raw))) + chunk(b'IEND', b'')
+          open('AppDir/usr/share/icons/hicolor/256x256/apps/glassmusic.png', 'wb').write(png)
+          "
+          fi
+
+          curl -sSL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -sSL -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy linuxdeploy-plugin-qt
+
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QMAKE=/usr/bin/qmake6
+          export QML_SOURCES_PATHS="$PWD/ui/qml"
+          export EXTRA_QT_PLUGINS="platforms;imageformats;iconengines;tls"
+          export OUTPUT="GlassMusic-x86_64.AppImage"
+          ./linuxdeploy --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/glassmusic.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/glassmusic.png \
+            --executable AppDir/usr/bin/glassmusic-ui-bin \
+            --plugin qt \
+            --output appimage
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: GlassMusic-x86_64.AppImage
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/windows-dist/*
+            artifacts/linux-dist/*

@@ -1,5 +1,6 @@
 mod json;
 mod lyrics;
+mod mdns_bridge;
 mod mpris;
 mod oauth;
 mod platform;
@@ -578,6 +579,7 @@ fn handle_client<S: Read + Write>(reader_stream: S, mut writer: S, st: Arc<Mutex
 fn main() {
     let soloist_shared = Arc::new(Mutex::new(SoloistState::default()));
     soloist::spawn_watcher(Arc::clone(&soloist_shared));
+    mdns_bridge::spawn();
 
     let state = Arc::new(Mutex::new(AppState {
         auth: AuthConfig::load(),
