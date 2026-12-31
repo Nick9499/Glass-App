@@ -1312,11 +1312,17 @@ ApplicationWindow {
                             id: trRow
                             required property var modelData
                             required property int index
-                            width: ListView.view.width; height: 46; radius: 10
+                            width: ListView.view.width; height: 52; radius: 10
                             color: tm.containsMouse ? Qt.rgba(1,1,1,0.09) : (index % 2 === 1 ? Qt.rgba(1,1,1,0.02) : "transparent")
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 14; spacing: 12
                                 Text { Layout.preferredWidth: 22; text: String(index + 1); color: Qt.rgba(1,1,1,0.40); font.family: "Inter"; font.pixelSize: 11; horizontalAlignment: Text.AlignRight }
+                                Rectangle {
+                                    Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 7; clip: true
+                                    color: Qt.rgba(1,1,1,0.10)
+                                    Text { anchors.centerIn: parent; visible: !Boolean(modelData.art_url); text: "♪"; color: Qt.rgba(1,1,1,0.42); font.pixelSize: 14 }
+                                    Image { anchors.fill: parent; source: modelData.art_url || ""; visible: Boolean(modelData.art_url); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+                                }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 1
                                     Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.title || ""; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Medium }
@@ -1384,11 +1390,12 @@ ApplicationWindow {
 
                 // ---- 5. SETTINGS / OAUTH PKCE / NORMALIZATION / SLEEP TIMER ----
                 ScrollView {
+                    id: settingsScroll
                     visible: music.activeView === "settings"
                     Layout.fillWidth: true; Layout.fillHeight: true; clip: true
 
                     ColumnLayout {
-                        width: 680
+                        width: Math.max(560, settingsScroll.availableWidth - 48)
                         anchors.left: parent.left; anchors.leftMargin: 24; anchors.top: parent.top; anchors.topMargin: 8
                         spacing: 12
 
@@ -1416,13 +1423,21 @@ ApplicationWindow {
                             visible: music.spotifyConnected
                             Layout.fillWidth: true; Layout.preferredHeight: 82; radius: 14
                             color: Qt.rgba(0.11, 0.73, 0.33, 0.12); border.width: 1; border.color: Qt.rgba(0.19, 0.82, 0.35, 0.38)
-                            RowLayout {
-                                anchors.fill: parent; anchors.margins: 16; spacing: 14
-                                Rectangle { Layout.preferredWidth: 12; Layout.preferredHeight: 12; radius: 6; color: "#30d158" }
+                            Item {
+                                anchors.fill: parent; anchors.margins: 16
+                                Rectangle {
+                                    id: connDot
+                                    width: 12; height: 12; radius: 6; color: "#30d158"
+                                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                }
                                 ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 3
-                                    Text { text: "Connected to Spotify Web API"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 15; font.weight: Font.Bold }
+                                    anchors.left: connDot.right; anchors.leftMargin: 14
+                                    anchors.right: disconnectBtn.left; anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 3
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: "Connected to Spotify Web API"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 15; font.weight: Font.Bold }
                                     Text {
+                                        Layout.fillWidth: true; elide: Text.ElideRight
                                         text: music.clientId.length >= 8
                                             ? ("App ID: " + music.clientId.slice(0, 4) + "••••" + music.clientId.slice(-4) + "  ·  PKCE OAuth active")
                                             : "PKCE OAuth active"
@@ -1430,9 +1445,11 @@ ApplicationWindow {
                                     }
                                 }
                                 Rectangle {
-                                    Layout.preferredWidth: 106; Layout.preferredHeight: 30; radius: 9; color: "#ff453a"
+                                    id: disconnectBtn
+                                    width: 106; height: 30; radius: 9; color: discM.containsMouse ? "#ff5b52" : "#ff453a"
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                     Text { anchors.centerIn: parent; text: "Disconnect"; color: "#fff"; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.logout() }
+                                    MouseArea { id: discM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.logout() }
                                 }
                             }
                         }
