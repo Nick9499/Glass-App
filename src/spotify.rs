@@ -26,6 +26,7 @@ pub struct PlaybackState {
     pub uri: String,
     pub title: String,
     pub artist: String,
+    pub artist_id: String,
     pub album: String,
     pub art_url: String,
     pub duration_ms: u64,
@@ -202,21 +203,60 @@ fn best_image(obj: &str) -> String {
         .unwrap_or_default()
 }
 
+fn first_artist_id(obj: &str) -> String {
+    let Some(arr) = json::get_top_raw(obj, "artists") else { return String::new() };
+    json::split_array(&arr)
+        .first()
+        .and_then(|a| json::get_top_str(a, "id"))
+        .unwrap_or_default()
+}
+
+fn artist_json(a: &str) -> String {
+    let id = json::get_top_str(a, "id").unwrap_or_default();
+    let name = json::get_top_str(a, "name").unwrap_or_default();
+    let uri = json::get_top_str(a, "uri").unwrap_or_default();
+    let art = best_image(a);
+    let followers = json::get_top_raw(a, "followers")
+        .and_then(|f| json::get_top_i64(&f, "total"))
+        .unwrap_or(0)
+        .max(0);
+    let genres_raw = json::get_top_raw(a, "genres").unwrap_or_default();
+    let mut genres = Vec::new();
+    for g in json::split_array(&genres_raw) {
+        let trimmed = g.trim();
+        if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+            genres.push(trimmed[1..trimmed.len() - 1].to_string());
+        }
+    }
+    let genres_str = genres.into_iter().take(3).collect::<Vec<_>>().join(" · ");
+    format!(
+        "{{\"id\":{},\"name\":{},\"uri\":{},\"art_url\":{},\"followers\":{},\"genres\":{}}}",
+        json::quoted(&id),
+        json::quoted(&name),
+        json::quoted(&uri),
+        json::quoted(&art),
+        followers,
+        json::quoted(&genres_str),
+    )
+}
+
 fn track_json(t: &str) -> String {
     let id = json::get_top_str(t, "id").unwrap_or_default();
     let uri = json::get_top_str(t, "uri").unwrap_or_default();
     let title = json::get_top_str(t, "name").unwrap_or_default();
     let artist = first_artist(t);
+    let artist_id = first_artist_id(t);
     let dur = json::get_top_i64(t, "duration_ms").unwrap_or(0).max(0) as u64;
     let album_raw = json::get_top_raw(t, "album").unwrap_or_default();
     let album = json::get_top_str(&album_raw, "name").unwrap_or_default();
     let art = best_image(&album_raw);
     format!(
-        "{{\"id\":{},\"uri\":{},\"title\":{},\"artist\":{},\"album\":{},\"art_url\":{},\"duration_ms\":{}}}",
+        "{{\"id\":{},\"uri\":{},\"title\":{},\"artist\":{},\"artist_id\":{},\"album\":{},\"art_url\":{},\"duration_ms\":{}}}",
         json::quoted(&id),
         json::quoted(&uri),
         json::quoted(&title),
         json::quoted(&artist),
+        json::quoted(&artist_id),
         json::quoted(&album),
         json::quoted(&art),
         dur
@@ -241,6 +281,7 @@ pub fn get_playback(cfg: &mut AuthConfig) -> Result<PlaybackState, String> {
         uri: json::get_top_str(&item, "uri").unwrap_or_default(),
         title: json::get_top_str(&item, "name").unwrap_or_default(),
         artist: first_artist(&item),
+        artist_id: first_artist_id(&item),
         album: json::get_top_str(&album_raw, "name").unwrap_or_default(),
         art_url: best_image(&album_raw),
         duration_ms: json::get_top_i64(&item, "duration_ms").unwrap_or(0).max(0) as u64,
@@ -253,24 +294,137 @@ pub fn get_playback(cfg: &mut AuthConfig) -> Result<PlaybackState, String> {
     })
 }
 
-pub fn search_tracks(cfg: &mut AuthConfig, query: &str) -> Result<String, String> {
-    // 2026 Personal Tier caps /v1/search at 10 results per request
-    let path = format!("/search?q={}&type=track&limit=10", oauth::url_encode(query));
+pub fn search_all(cfg: &mut AuthConfig, query: &str) -> Result<(String, String), String> {
+    // 2026 Personal Tier caps /v1/search at 10 results per type per request
+    let path = format!("/search?q={}&type=track,artist&limit=10", oauth::url_encode(query));
     let (code, body) = api(cfg, "GET", &path, None)?;
     if code >= 300 {
         return Err(json::get_str(&body, "message").unwrap_or_else(|| format!("HTTP {}", code)));
     }
     let tracks_obj = json::get_top_raw(&body, "tracks").unwrap_or_default();
     let items_raw = json::get_top_raw(&tracks_obj, "items").unwrap_or_else(|| "[]".to_string());
-    let mut arr = String::from("[");
+    let mut tracks = String::from("[");
     for (i, item) in json::split_array(&items_raw).iter().enumerate() {
         if i > 0 {
-            arr.push(',');
+            tracks.push(',');
         }
-        arr.push_str(&track_json(item));
+        tracks.push_str(&track_json(item));
     }
-    arr.push(']');
-    Ok(arr)
+    tracks.push(']');
+
+    let artists_obj = json::get_top_raw(&body, "artists").unwrap_or_default();
+    let aitems_raw = json::get_top_raw(&artists_obj, "items").unwrap_or_else(|| "[]".to_string());
+    let mut artists = String::from("[");
+    for (i, item) in json::split_array(&aitems_raw).iter().enumerate() {
+        if i > 0 {
+            artists.push(',');
+        }
+        artists.push_str(&artist_json(item));
+    }
+    artists.push(']');
+
+    Ok((tracks, artists))
+}
+
+pub fn get_artist_page(cfg: &mut AuthConfig, artist_id: &str, artist_name: &str) -> Result<String, String> {
+    let mut aid = artist_id.trim().to_string();
+    let mut aname = artist_name.trim().to_string();
+    let mut info_json = String::new();
+
+    if aid.is_empty() && !aname.is_empty() {
+        let q = format!("/search?q={}&type=artist&limit=1", oauth::url_encode(&aname));
+        if let Ok((code, body)) = api(cfg, "GET", &q, None)
+            && code < 300
+            && let Some(aobj) = json::get_top_raw(&body, "artists")
+            && let Some(items) = json::get_top_raw(&aobj, "items")
+            && let Some(first) = json::split_array(&items).first()
+        {
+            aid = json::get_top_str(first, "id").unwrap_or_default();
+            if let Some(n) = json::get_top_str(first, "name") {
+                aname = n;
+            }
+            info_json = artist_json(first);
+        }
+    }
+
+    if !aid.is_empty() && info_json.is_empty() {
+        let path = format!("/artists/{}", oauth::url_encode(&aid));
+        if let Ok((code, body)) = api(cfg, "GET", &path, None)
+            && code < 300
+        {
+            if aname.is_empty() {
+                aname = json::get_top_str(&body, "name").unwrap_or_default();
+            }
+            info_json = artist_json(&body);
+        }
+    }
+
+    if info_json.is_empty() {
+        if aname.is_empty() {
+            return Err("Artist not found".to_string());
+        }
+        info_json = format!(
+            "{{\"id\":{},\"name\":{},\"uri\":{},\"art_url\":\"\",\"followers\":0,\"genres\":\"\"}}",
+            json::quoted(&aid),
+            json::quoted(&aname),
+            json::quoted(&if aid.is_empty() { String::new() } else { format!("spotify:artist:{}", aid) }),
+        );
+    }
+
+    // Albums & singles (Personal Tier compatible)
+    let mut albums = String::from("[");
+    if !aid.is_empty() {
+        let path = format!("/artists/{}/albums?include_groups=album,single&limit=10", oauth::url_encode(&aid));
+        if let Ok((code, body)) = api(cfg, "GET", &path, None)
+            && code < 300
+        {
+            let items_raw = json::get_top_raw(&body, "items").unwrap_or_else(|| "[]".to_string());
+            for (i, al) in json::split_array(&items_raw).iter().enumerate() {
+                if i > 0 {
+                    albums.push(',');
+                }
+                let id = json::get_top_str(al, "id").unwrap_or_default();
+                let name = json::get_top_str(al, "name").unwrap_or_default();
+                let uri = json::get_top_str(al, "uri").unwrap_or_default();
+                let art = best_image(al);
+                let rdate = json::get_top_str(al, "release_date").unwrap_or_default();
+                let year = rdate.split('-').next().unwrap_or("").to_string();
+                let atype = json::get_top_str(al, "album_type").unwrap_or_default();
+                albums.push_str(&format!(
+                    "{{\"id\":{},\"name\":{},\"uri\":{},\"art_url\":{},\"year\":{},\"type\":{}}}",
+                    json::quoted(&id),
+                    json::quoted(&name),
+                    json::quoted(&uri),
+                    json::quoted(&art),
+                    json::quoted(&year),
+                    json::quoted(&atype),
+                ));
+            }
+        }
+    }
+    albums.push(']');
+
+    // Tracks via search (Personal Tier restricts /artists/{id}/top-tracks)
+    let mut tracks = String::from("[");
+    if !aname.is_empty() {
+        let q = format!("artist:\"{}\"", aname);
+        let path = format!("/search?q={}&type=track&limit=10", oauth::url_encode(&q));
+        if let Ok((code, body)) = api(cfg, "GET", &path, None)
+            && code < 300
+        {
+            let tracks_obj = json::get_top_raw(&body, "tracks").unwrap_or_default();
+            let items_raw = json::get_top_raw(&tracks_obj, "items").unwrap_or_else(|| "[]".to_string());
+            for (i, item) in json::split_array(&items_raw).iter().enumerate() {
+                if i > 0 {
+                    tracks.push(',');
+                }
+                tracks.push_str(&track_json(item));
+            }
+        }
+    }
+    tracks.push(']');
+
+    Ok(format!("{{\"ok\":true,\"artist\":{},\"tracks\":{},\"albums\":{}}}", info_json, tracks, albums))
 }
 
 pub fn get_playlists(cfg: &mut AuthConfig) -> Result<String, String> {

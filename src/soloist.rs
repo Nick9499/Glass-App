@@ -20,6 +20,7 @@ pub struct SoloistState {
     pub track_id: String,
     pub title: String,
     pub artist: String,
+    pub artist_id: String,
     pub album: String,
     pub art_url: String,
     pub duration_ms: u64,
@@ -100,9 +101,16 @@ pub fn parse_playback_state(trimmed: &str, expiry_days: i32) -> Option<SoloistSt
     let title = json::get_top_str(&identity, "name").unwrap_or_default();
 
     let mut artists = Vec::new();
+    let mut artist_id = String::new();
     if let Some(creators) = json::get_top_raw(&dec, "creators") {
         for c in json::split_array(&creators) {
             let ent = json::get_top_raw(c, "entity").unwrap_or_default();
+            if artist_id.is_empty()
+                && let Some(curi) = json::get_top_str(&ent, "uri")
+                && let Some(aid) = curi.rsplit(':').next()
+            {
+                artist_id = aid.to_string();
+            }
             let cdec = json::get_top_raw(&ent, "decorations").unwrap_or_default();
             let cid = json::get_top_raw(&cdec, "identity").unwrap_or_default();
             if let Some(name) = json::get_top_str(&cid, "name") {
@@ -159,6 +167,7 @@ pub fn parse_playback_state(trimmed: &str, expiry_days: i32) -> Option<SoloistSt
         track_id,
         title,
         artist: artists.join(", "),
+        artist_id,
         album,
         art_url,
         duration_ms,

@@ -100,7 +100,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
         None
     };
 
-    let (source, active, playing, track_id, uri, title, artist, album, art_url, dur, pos, vol, shuffle, repeat, device_name, device_type, quality_label) =
+    let (source, active, playing, track_id, uri, title, artist, artist_id, album, art_url, dur, pos, vol, shuffle, repeat, device_name, device_type, quality_label) =
         if sol.active {
             (
                 "soloist",
@@ -110,6 +110,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
                 sol.uri,
                 sol.title,
                 sol.artist,
+                sol.artist_id,
                 sol.album,
                 sol.art_url,
                 sol.duration_ms,
@@ -130,6 +131,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
                 pb.uri,
                 pb.title,
                 pb.artist,
+                pb.artist_id,
                 pb.album,
                 pb.art_url,
                 pb.duration_ms,
@@ -150,6 +152,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
                 String::new(),
                 mp.title,
                 mp.artist,
+                String::new(),
                 mp.album,
                 mp.art_url,
                 mp.duration_ms,
@@ -166,6 +169,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
                 "offline",
                 false,
                 false,
+                String::new(),
                 String::new(),
                 String::new(),
                 String::new(),
@@ -205,7 +209,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
     };
 
     format!(
-        "{{\"ok\":true,\"connected\":{},\"client_id\":{},\"redirect_uri\":{},\"auth_busy\":{},\"auth_message\":{},\"source\":{},\"active\":{},\"playing\":{},\"track_id\":{},\"uri\":{},\"title\":{},\"artist\":{},\"album\":{},\"art_url\":{},\"duration_ms\":{},\"position_ms\":{},\"volume\":{},\"shuffle\":{},\"repeat\":{},\"liked\":{},\"device_name\":{},\"device_type\":{},\"quality_label\":{},\"expiry_days\":{},\"normalization\":{}}}",
+        "{{\"ok\":true,\"connected\":{},\"client_id\":{},\"redirect_uri\":{},\"auth_busy\":{},\"auth_message\":{},\"source\":{},\"active\":{},\"playing\":{},\"track_id\":{},\"uri\":{},\"title\":{},\"artist\":{},\"artist_id\":{},\"album\":{},\"art_url\":{},\"duration_ms\":{},\"position_ms\":{},\"volume\":{},\"shuffle\":{},\"repeat\":{},\"liked\":{},\"device_name\":{},\"device_type\":{},\"quality_label\":{},\"expiry_days\":{},\"normalization\":{}}}",
         connected,
         json::quoted(&client_id),
         json::quoted(oauth::REDIRECT_URI),
@@ -218,6 +222,7 @@ fn state_json(st: &Arc<Mutex<AppState>>) -> String {
         json::quoted(&uri),
         json::quoted(&title),
         json::quoted(&artist),
+        json::quoted(&artist_id),
         json::quoted(&album),
         json::quoted(&art_url),
         dur,
@@ -427,11 +432,20 @@ fn dispatch(line: &str, st: &Arc<Mutex<AppState>>) -> String {
         "search" => {
             let q = json::get_str(line, "query").unwrap_or_default();
             if q.trim().is_empty() {
-                return "{\"ok\":true,\"tracks\":[]}".to_string();
+                return "{\"ok\":true,\"tracks\":[],\"artists\":[]}".to_string();
             }
             let mut s = st.lock().unwrap();
-            match spotify::search_tracks(&mut s.auth, &q) {
-                Ok(arr) => format!("{{\"ok\":true,\"tracks\":{}}}", arr),
+            match spotify::search_all(&mut s.auth, &q) {
+                Ok((tracks, artists)) => format!("{{\"ok\":true,\"tracks\":{},\"artists\":{}}}", tracks, artists),
+                Err(e) => format!("{{\"ok\":false,\"error\":{}}}", json::quoted(&e)),
+            }
+        }
+        "artist_page" => {
+            let id = json::get_str(line, "id").unwrap_or_default();
+            let name = json::get_str(line, "name").unwrap_or_default();
+            let mut s = st.lock().unwrap();
+            match spotify::get_artist_page(&mut s.auth, &id, &name) {
+                Ok(payload) => payload,
                 Err(e) => format!("{{\"ok\":false,\"error\":{}}}", json::quoted(&e)),
             }
         }

@@ -1,11 +1,13 @@
 #include "backend.h"
 
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QUrl>
 #include <thread>
 
 #ifdef Q_OS_WIN
@@ -288,6 +290,7 @@ void MusicBackend::refreshState() {
     m_trackId = res.value(QStringLiteral("track_id")).toString();
     m_trackUri = res.value(QStringLiteral("uri")).toString();
     m_artist = res.value(QStringLiteral("artist")).toString();
+    m_artistId = res.value(QStringLiteral("artist_id")).toString();
     m_album = res.value(QStringLiteral("album")).toString();
     m_artUrl = res.value(QStringLiteral("art_url")).toString();
     const int newVol = res.value(QStringLiteral("volume")).toInt();
@@ -419,6 +422,7 @@ void MusicBackend::search(const QString &query) {
     const int seq = ++m_searchReqSeq;
     if (trimmed.isEmpty()) {
         m_searchTracks.clear();
+        m_searchArtists.clear();
         emit listsChanged();
         return;
     }
@@ -429,17 +433,103 @@ void MusicBackend::search(const QString &query) {
         }, 8000);
         const bool ok = res.value(QStringLiteral("ok")).toBool();
         const QVariantList tracks = res.value(QStringLiteral("tracks")).toArray().toVariantList();
+        const QVariantList artists = res.value(QStringLiteral("artists")).toArray().toVariantList();
         const QString err = res.value(QStringLiteral("error")).toString(QStringLiteral("Search failed"));
-        QMetaObject::invokeMethod(this, [this, ok, tracks, err, seq]() {
+        QMetaObject::invokeMethod(this, [this, ok, tracks, artists, err, seq]() {
             if (seq != m_searchReqSeq) return; // ignore stale response
             if (ok) {
                 m_searchTracks = tracks;
+                m_searchArtists = artists;
                 emit listsChanged();
             } else {
                 setStatus(err);
             }
         }, Qt::QueuedConnection);
     }).detach();
+}
+
+void MusicBackend::openArtist(const QString &artistId, const QString &artistName) {
+    const QString cleanId = artistId.trimmed();
+    const QString cleanName = artistName.split(QLatin1Char(',')).first().trimmed();
+    if (cleanId.isEmpty() && cleanName.isEmpty()) return;
+
+    if (m_activeView != QStringLiteral("artist")) {
+        m_activeView = QStringLiteral("artist");
+        emit viewChanged();
+    }
+    m_artistPageName = cleanName;
+    m_artistPageArt.clear();
+    m_artistPageUri = cleanId.isEmpty() ? QString() : (QStringLiteral("spotify:artist:") + cleanId);
+    m_artistPageMeta.clear();
+    m_artistPageTracks.clear();
+    m_artistPageAlbums.clear();
+    if (m_mockMode) {
+        m_artistLoading = false;
+        m_artistPageMeta = QStringLiteral("Preview Artist");
+        m_artistPageTracks = m_searchTracks;
+        emit artistChanged();
+        return;
+    }
+    if (!m_spotifyConnected) {
+        m_artistLoading = false;
+        setStatus(QStringLiteral("Connect Spotify Web API in Settings to view artists"));
+        emit artistChanged();
+        return;
+    }
+
+    const int seq = ++m_artistReqSeq;
+    m_artistLoading = true;
+    emit artistChanged();
+
+    std::thread([this, cleanId, cleanName, seq]() {
+        const QJsonObject res = request({
+            {QStringLiteral("cmd"), QStringLiteral("artist_page")},
+            {QStringLiteral("id"), cleanId},
+            {QStringLiteral("name"), cleanName},
+        }, 10000);
+        const bool ok = res.value(QStringLiteral("ok")).toBool();
+        const QJsonObject aObj = res.value(QStringLiteral("artist")).toObject();
+        const QVariantList tracks = res.value(QStringLiteral("tracks")).toArray().toVariantList();
+        const QVariantList albums = res.value(QStringLiteral("albums")).toArray().toVariantList();
+        const QString err = res.value(QStringLiteral("error")).toString(QStringLiteral("Could not load artist"));
+        QMetaObject::invokeMethod(this, [this, ok, aObj, tracks, albums, err, seq]() {
+            if (seq != m_artistReqSeq) return;
+            m_artistLoading = false;
+            if (!ok) {
+                setStatus(err);
+                emit artistChanged();
+                return;
+            }
+            const QString nm = aObj.value(QStringLiteral("name")).toString();
+            if (!nm.isEmpty()) m_artistPageName = nm;
+            m_artistPageArt = aObj.value(QStringLiteral("art_url")).toString();
+            m_artistPageUri = aObj.value(QStringLiteral("uri")).toString();
+            const qint64 followers = aObj.value(QStringLiteral("followers")).toVariant().toLongLong();
+            const QString genres = aObj.value(QStringLiteral("genres")).toString();
+            QStringList parts;
+            if (followers > 0) {
+                if (followers >= 1000000) parts << QStringLiteral("%1M followers").arg(followers / 1000000.0, 0, 'f', 1);
+                else if (followers >= 1000) parts << QStringLiteral("%1K followers").arg(followers / 1000.0, 0, 'f', 1);
+                else parts << QStringLiteral("%1 followers").arg(followers);
+            }
+            if (!genres.isEmpty()) parts << genres;
+            m_artistPageMeta = parts.join(QStringLiteral("  ·  "));
+            m_artistPageTracks = tracks;
+            m_artistPageAlbums = albums;
+            emit artistChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void MusicBackend::openExternalSpotify(const QString &uriOrId) {
+    QString kind = QStringLiteral("track");
+    QString id = uriOrId.trimmed();
+    if (id.startsWith(QStringLiteral("spotify:"))) {
+        const QStringList segs = id.split(QLatin1Char(':'));
+        if (segs.size() >= 3) { kind = segs[1]; id = segs[2]; }
+    }
+    if (id.isEmpty()) return;
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://open.spotify.com/") + kind + QLatin1Char('/') + id));
 }
 
 void MusicBackend::loadPlaylists() {

@@ -774,11 +774,30 @@ ApplicationWindow {
                                             text: music.hasTrack ? music.title : "Nothing Playing"
                                             color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: nowView.titlePx; font.weight: Font.Bold
                                         }
-                                        Text {
-                                            Layout.fillWidth: true; elide: Text.ElideRight
-                                            text: music.hasTrack ? (music.artist + (music.album.length > 0 ? "  ·  " + music.album : ""))
-                                                : (music.spotifyConnected ? "Play a track on any Spotify device" : "Start Spotify or connect your Web API account in Settings")
-                                            color: Qt.rgba(1, 1, 1, 0.72); font.family: "Inter"; font.pixelSize: nowView.artistPx
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: artistLbl.implicitHeight
+                                            Text {
+                                                id: artistLbl
+                                                width: parent.width; elide: Text.ElideRight
+                                                text: music.hasTrack ? (music.artist + (music.album.length > 0 ? "  ·  " + music.album : ""))
+                                                    : (music.spotifyConnected ? "Play a track on any Spotify device" : "Start Spotify or connect your Web API account in Settings")
+                                                color: (music.hasTrack && artistClickM.containsMouse) ? "#30d158" : Qt.rgba(1, 1, 1, 0.72)
+                                                font.family: "Inter"; font.pixelSize: nowView.artistPx
+                                                font.underline: music.hasTrack && artistClickM.containsMouse
+                                                Behavior on color { ColorAnimation { duration: 120 } }
+                                            }
+                                            MouseArea {
+                                                id: artistClickM
+                                                anchors.fill: parent
+                                                enabled: music.hasTrack && music.artist.length > 0
+                                                hoverEnabled: true
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: music.openArtist(music.artistId, music.artist)
+                                                ToolTip.visible: enabled && containsMouse
+                                                ToolTip.delay: 450
+                                                ToolTip.text: "View artist"
+                                            }
                                         }
                                     }
                                     // Lyrics toggle button
@@ -1423,6 +1442,49 @@ ApplicationWindow {
                             }
                         }
                     }
+                    // Matching Artists horizontal row
+                    ColumnLayout {
+                        visible: music.searchArtists.length > 0
+                        Layout.fillWidth: true; spacing: 8
+                        Text { text: "Artists"; color: Qt.rgba(1,1,1,0.72); font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        ListView {
+                            Layout.fillWidth: true; Layout.preferredHeight: 112
+                            orientation: ListView.Horizontal; spacing: 14; clip: true
+                            model: music.searchArtists
+                            delegate: Item {
+                                required property var modelData
+                                width: 88; height: 110
+                                Column {
+                                    anchors.centerIn: parent; spacing: 6
+                                    Rectangle {
+                                        width: 72; height: 72; radius: 36; clip: true
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        color: Qt.rgba(1,1,1,0.10)
+                                        border.width: arM.containsMouse ? 2 : 1
+                                        border.color: arM.containsMouse ? "#30d158" : Qt.rgba(1,1,1,0.16)
+                                        Rectangle { id: saMask; anchors.fill: parent; radius: 36; visible: false; layer.enabled: true; color: "#fff" }
+                                        Image { id: saImg; anchors.fill: parent; visible: false; layer.enabled: true; source: modelData.art_url || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                        MultiEffect { anchors.fill: parent; visible: Boolean(modelData.art_url); source: saImg; maskEnabled: true; maskSource: saMask }
+                                        Text { anchors.centerIn: parent; visible: !Boolean(modelData.art_url); text: "♪"; color: Qt.rgba(1,1,1,0.55); font.pixelSize: 22 }
+                                    }
+                                    Text {
+                                        width: 86; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.name || ""
+                                        color: arM.containsMouse ? "#30d158" : "#f5f5f7"
+                                        font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium
+                                    }
+                                }
+                                MouseArea {
+                                    id: arM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: music.openArtist(modelData.id || "", modelData.name || "")
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        visible: music.searchTracks.length > 0 && music.searchArtists.length > 0
+                        text: "Tracks"; color: Qt.rgba(1,1,1,0.72); font.family: "Inter"; font.pixelSize: 13; font.weight: Font.DemiBold
+                    }
                     ListView {
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
                         model: music.searchTracks
@@ -1453,6 +1515,131 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+
+                // ---- 2B. ARTIST VIEW ----
+                ScrollView {
+                    id: artistScroll
+                    visible: music.activeView === "artist"
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+
+                    ColumnLayout {
+                        width: Math.max(520, artistScroll.availableWidth - 44)
+                        x: 22; y: 12; spacing: 18
+
+                        // Header card
+                        Item {
+                            Layout.fillWidth: true; Layout.preferredHeight: 112
+                            Rectangle {
+                                id: artistAvatar
+                                width: 96; height: 96; radius: 48; clip: true
+                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                color: Qt.rgba(1,1,1,0.10); border.width: 1; border.color: Qt.rgba(1,1,1,0.20)
+                                Rectangle { id: avMask; anchors.fill: parent; radius: 48; visible: false; layer.enabled: true; color: "#fff" }
+                                Image { id: avImg; anchors.fill: parent; visible: false; layer.enabled: true; source: music.artistPageArt; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                MultiEffect { anchors.fill: parent; visible: music.artistPageArt.length > 0; source: avImg; maskEnabled: true; maskSource: avMask }
+                                Text { anchors.centerIn: parent; visible: music.artistPageArt.length === 0; text: "♪"; color: Qt.rgba(1,1,1,0.65); font.pixelSize: 32 }
+                            }
+                            ColumnLayout {
+                                anchors.left: artistAvatar.right; anchors.leftMargin: 18
+                                anchors.right: openSpBtn.left; anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+                                Text { text: "ARTIST"; color: "#30d158"; font.family: "Inter"; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1.4 }
+                                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: music.artistPageName || "Artist"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 28; font.weight: Font.Bold }
+                                Text {
+                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                    visible: music.artistPageMeta.length > 0 || music.artistLoading
+                                    text: music.artistLoading ? "Loading artist…" : music.artistPageMeta
+                                    color: Qt.rgba(1,1,1,0.62); font.family: "Inter"; font.pixelSize: 12
+                                }
+                            }
+                            Rectangle {
+                                id: openSpBtn
+                                visible: music.artistPageUri.length > 0
+                                width: 128; height: 32; radius: 16
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                color: osM.containsMouse ? "#25d061" : "#1db954"
+                                Text { anchors.centerIn: parent; text: "Open in Spotify"; color: "#0b0f0c"; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                MouseArea { id: osM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.openExternalSpotify(music.artistPageUri) }
+                            }
+                        }
+
+                        // Tracks section
+                        ColumnLayout {
+                            visible: music.artistPageTracks.length > 0
+                            Layout.fillWidth: true; spacing: 6
+                            Text { text: "Tracks"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 16; font.weight: Font.Bold }
+                            Repeater {
+                                model: music.artistPageTracks
+                                delegate: Rectangle {
+                                    id: atRow
+                                    required property var modelData
+                                    required property int index
+                                    Layout.fillWidth: true; Layout.preferredHeight: 52; radius: 10
+                                    color: atm.containsMouse ? Qt.rgba(1,1,1,0.09) : (index % 2 === 1 ? Qt.rgba(1,1,1,0.02) : "transparent")
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 14; spacing: 12
+                                        Text { Layout.preferredWidth: 22; text: String(index + 1); color: Qt.rgba(1,1,1,0.40); font.family: "Inter"; font.pixelSize: 11; horizontalAlignment: Text.AlignRight }
+                                        Rectangle {
+                                            Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 7; clip: true; color: Qt.rgba(1,1,1,0.10)
+                                            Text { anchors.centerIn: parent; visible: !Boolean(modelData.art_url); text: "♪"; color: Qt.rgba(1,1,1,0.42); font.pixelSize: 14 }
+                                            Image { anchors.fill: parent; source: modelData.art_url || ""; visible: Boolean(modelData.art_url); fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 1
+                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.title || ""; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Medium }
+                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.album || modelData.artist || ""; color: Qt.rgba(1,1,1,0.54); font.family: "Inter"; font.pixelSize: 11 }
+                                        }
+                                        Text { text: music.formatMs(modelData.duration_ms || 0); color: Qt.rgba(1,1,1,0.48); font.family: "Inter"; font.pixelSize: 11 }
+                                    }
+                                    MouseArea {
+                                        id: atm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: function(m) {
+                                            if (m.button === Qt.RightButton) root.openTrackMenu(modelData, atRow, m.x, m.y)
+                                            else music.playUri(modelData.uri || "")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Albums & Singles section
+                        ColumnLayout {
+                            visible: music.artistPageAlbums.length > 0
+                            Layout.fillWidth: true; spacing: 10
+                            Text { text: "Albums & Singles"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 16; font.weight: Font.Bold }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 14
+                                Repeater {
+                                    model: music.artistPageAlbums
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        width: 148; height: 192; radius: 12
+                                        color: albM.containsMouse ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.04)
+                                        border.width: 1; border.color: albM.containsMouse ? Qt.rgba(0.19,0.82,0.35,0.45) : Qt.rgba(1,1,1,0.06)
+                                        Column {
+                                            anchors.fill: parent; anchors.margins: 10; spacing: 7
+                                            Rectangle {
+                                                width: 128; height: 128; radius: 8; clip: true; color: Qt.rgba(1,1,1,0.08)
+                                                Image { anchors.fill: parent; source: modelData.art_url || ""; visible: Boolean(modelData.art_url); fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                                Text { anchors.centerIn: parent; visible: !Boolean(modelData.art_url); text: "♪"; color: Qt.rgba(1,1,1,0.5); font.pixelSize: 28 }
+                                            }
+                                            Text { width: 128; elide: Text.ElideRight; text: modelData.name || ""; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                            Text { width: 128; elide: Text.ElideRight; text: (modelData.year || "") + (modelData.type ? " · " + modelData.type : ""); color: Qt.rgba(1,1,1,0.52); font.family: "Inter"; font.pixelSize: 10 }
+                                        }
+                                        MouseArea {
+                                            id: albM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: music.playUri("", modelData.uri || "")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { height: 24 }
                     }
                 }
 

@@ -27,6 +27,7 @@ class MusicBackend : public QObject {
     Q_PROPERTY(QString trackUri READ trackUri NOTIFY stateChanged)
     Q_PROPERTY(QString title READ title NOTIFY stateChanged)
     Q_PROPERTY(QString artist READ artist NOTIFY stateChanged)
+    Q_PROPERTY(QString artistId READ artistId NOTIFY stateChanged)
     Q_PROPERTY(QString album READ album NOTIFY stateChanged)
     Q_PROPERTY(QString artUrl READ artUrl NOTIFY stateChanged)
     Q_PROPERTY(int durationMs READ durationMs NOTIFY stateChanged)
@@ -43,8 +44,16 @@ class MusicBackend : public QObject {
     Q_PROPERTY(int sleepTimerMins READ sleepTimerMins NOTIFY sleepChanged)
     Q_PROPERTY(QString sleepRemainingText READ sleepRemainingText NOTIFY sleepChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusChanged)
+    Q_PROPERTY(bool artistLoading READ artistLoading NOTIFY artistChanged)
+    Q_PROPERTY(QString artistPageName READ artistPageName NOTIFY artistChanged)
+    Q_PROPERTY(QString artistPageArt READ artistPageArt NOTIFY artistChanged)
+    Q_PROPERTY(QString artistPageUri READ artistPageUri NOTIFY artistChanged)
+    Q_PROPERTY(QString artistPageMeta READ artistPageMeta NOTIFY artistChanged)
+    Q_PROPERTY(QVariantList artistPageTracks READ artistPageTracks NOTIFY artistChanged)
+    Q_PROPERTY(QVariantList artistPageAlbums READ artistPageAlbums NOTIFY artistChanged)
 
     Q_PROPERTY(QVariantList searchTracks READ searchTracks NOTIFY listsChanged)
+    Q_PROPERTY(QVariantList searchArtists READ searchArtists NOTIFY listsChanged)
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY listsChanged)
     Q_PROPERTY(QVariantList recentlyPlayed READ recentlyPlayed NOTIFY listsChanged)
     Q_PROPERTY(QVariantList currentTracks READ currentTracks NOTIFY listsChanged)
@@ -84,6 +93,7 @@ public:
     QString trackUri() const { return m_trackUri; }
     QString title() const { return m_title; }
     QString artist() const { return m_artist; }
+    QString artistId() const { return m_artistId; }
     QString album() const { return m_album; }
     QString artUrl() const { return m_artUrl; }
     int durationMs() const { return m_durationMs; }
@@ -100,8 +110,16 @@ public:
     int sleepTimerMins() const { return m_sleepTimerMins; }
     QString sleepRemainingText() const;
     QString statusMessage() const { return m_statusMessage; }
+    bool artistLoading() const { return m_artistLoading; }
+    QString artistPageName() const { return m_artistPageName; }
+    QString artistPageArt() const { return m_artistPageArt; }
+    QString artistPageUri() const { return m_artistPageUri; }
+    QString artistPageMeta() const { return m_artistPageMeta; }
+    QVariantList artistPageTracks() const { return m_artistPageTracks; }
+    QVariantList artistPageAlbums() const { return m_artistPageAlbums; }
 
     QVariantList searchTracks() const { return m_searchTracks; }
+    QVariantList searchArtists() const { return m_searchArtists; }
     QVariantList playlists() const { return m_playlists; }
     QVariantList recentlyPlayed() const { return m_recentlyPlayed; }
     QVariantList currentTracks() const { return m_currentTracks; }
@@ -147,6 +165,8 @@ public:
     Q_INVOKABLE void loadDevices();
     Q_INVOKABLE void transferDevice(const QString &deviceId);
     Q_INVOKABLE void playUri(const QString &uri, const QString &contextUri = QString());
+    Q_INVOKABLE void openArtist(const QString &artistId, const QString &artistName);
+    Q_INVOKABLE void openExternalSpotify(const QString &uriOrId);
     Q_INVOKABLE void copySpotifyLink(const QString &uriOrId);
     Q_INVOKABLE void setNormalization(const QString &mode);
     Q_INVOKABLE void setSleepTimer(int minutes);
@@ -168,6 +188,7 @@ signals:
     void stateChanged();
     void progressChanged();
     void listsChanged();
+    void artistChanged();
     void lyricsChanged();
     void statusChanged();
 
@@ -195,6 +216,7 @@ private:
     QString m_trackUri;
     QString m_title;
     QString m_artist;
+    QString m_artistId;
     QString m_album;
     QString m_artUrl;
     int m_durationMs = 0;
@@ -216,7 +238,16 @@ private:
     QString m_statusMessage;
 
     QVariantList m_searchTracks;
+    QVariantList m_searchArtists;
     QVariantList m_playlists;
+    bool m_artistLoading = false;
+    int m_artistReqSeq = 0;
+    QString m_artistPageName;
+    QString m_artistPageArt;
+    QString m_artistPageUri;
+    QString m_artistPageMeta;
+    QVariantList m_artistPageTracks;
+    QVariantList m_artistPageAlbums;
     QVariantList m_recentlyPlayed;
     QVariantList m_currentTracks;
     QString m_currentListTitle;
