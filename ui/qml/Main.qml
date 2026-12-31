@@ -8,8 +8,8 @@ ApplicationWindow {
     visible: false
     width: 1020
     height: 650
-    color: "transparent"
-    flags: Qt.FramelessWindowHint | Qt.Window
+    color: "#0b0d13"
+    flags: Qt.Window
     title: "Glass Music"
 
     property bool newPlaylistOpen: false
@@ -86,7 +86,7 @@ ApplicationWindow {
     Rectangle {
         id: shell
         anchors.fill: parent
-        radius: root.isMaxed ? 0 : 20
+        radius: 0
         clip: true
         gradient: Gradient {
             GradientStop { position: 0.0; color: Qt.rgba(0.08, 0.09, 0.13, 0.90) }
@@ -152,10 +152,10 @@ ApplicationWindow {
         }
 
         // Film grain
-        Rectangle { id: gMask; anchors.fill: parent; radius: root.isMaxed ? 0 : 20; visible: false; layer.enabled: true; color: "#fff" }
+        Rectangle { id: gMask; anchors.fill: parent; radius: 0; visible: false; layer.enabled: true; color: "#fff" }
         Image { id: gSrc; anchors.fill: parent; source: "qrc:/qt/qml/GlassMusic/assets/noise.png"; fillMode: Image.Tile; visible: false; layer.enabled: true; smooth: false }
         MultiEffect { anchors.fill: parent; source: gSrc; maskEnabled: true; maskSource: gMask; opacity: 0.024 }
-        Rectangle { anchors.fill: parent; radius: root.isMaxed ? 0 : 20; color: "transparent"; border.width: root.isMaxed ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.22) }
+        Rectangle { anchors.fill: parent; radius: 0; color: "transparent"; border.width: 0 }
 
         // ================= MINI PLAYER =================
         Item {
@@ -209,10 +209,40 @@ ApplicationWindow {
 
                 Row {
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: 18
-                    Text { text: "⏮"; color: "#f5f5f7"; font.pixelSize: 16; MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.prevTrack() } }
-                    Text { text: music.playing ? "⏸" : "▶"; color: "#1db954"; font.pixelSize: 18; MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.playPause() } }
-                    Text { text: "⏭"; color: "#f5f5f7"; font.pixelSize: 16; MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.nextTrack() } }
+                    spacing: 22
+                    Canvas {
+                        width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; antialiasing: true
+                        onPaint: {
+                            var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#f5f5f7"
+                            c.beginPath(); c.roundedRect(2, 2.5, 2.2, 11, 1, 1); c.fill()
+                            c.beginPath(); c.moveTo(13.5, 2.5); c.lineTo(5.2, 8); c.lineTo(13.5, 13.5); c.closePath(); c.fill()
+                        }
+                        MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.prevTrack() }
+                    }
+                    Canvas {
+                        width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter; antialiasing: true
+                        property bool playing: music.playing
+                        onPlayingChanged: requestPaint()
+                        onPaint: {
+                            var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#1db954"
+                            if (playing) {
+                                c.beginPath(); c.roundedRect(3.5, 2.5, 4.5, 15, 1.4, 1.4); c.fill()
+                                c.beginPath(); c.roundedRect(12, 2.5, 4.5, 15, 1.4, 1.4); c.fill()
+                            } else {
+                                c.beginPath(); c.moveTo(5, 2.5); c.lineTo(17.5, 10); c.lineTo(5, 17.5); c.closePath(); c.fill()
+                            }
+                        }
+                        MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.playPause() }
+                    }
+                    Canvas {
+                        width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; antialiasing: true
+                        onPaint: {
+                            var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#f5f5f7"
+                            c.beginPath(); c.moveTo(2.5, 2.5); c.lineTo(10.8, 8); c.lineTo(2.5, 13.5); c.closePath(); c.fill()
+                            c.beginPath(); c.roundedRect(11.8, 2.5, 2.2, 11, 1, 1); c.fill()
+                        }
+                        MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: music.nextTrack() }
+                    }
                 }
             }
         }
@@ -234,55 +264,10 @@ ApplicationWindow {
                     anchors.margins: 12
                     spacing: 6
 
-                    // Traffic lights (centered 12x12 Canvas)
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        DragHandler { onActiveChanged: if (active) root.startSystemMove() }
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
-                            HoverHandler { id: trafficHover }
-
-                            Rectangle {
-                                width: 12; height: 12; radius: 6; color: "#ff5f57"
-                                Canvas {
-                                    anchors.fill: parent; antialiasing: true
-                                    opacity: trafficHover.hovered ? 0.85 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                    onPaint: { var c=getContext("2d"); c.clearRect(0,0,width,height); c.save(); c.translate(width/2,height/2); c.strokeStyle="#4d0000"; c.lineWidth=1.25; c.lineCap="round"; c.beginPath(); c.moveTo(-2.2,-2.2); c.lineTo(2.2,2.2); c.moveTo(2.2,-2.2); c.lineTo(-2.2,2.2); c.stroke(); c.restore() }
-                                }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.close() }
-                            }
-                            Rectangle {
-                                width: 12; height: 12; radius: 6; color: "#febc2e"
-                                Canvas {
-                                    anchors.fill: parent; antialiasing: true
-                                    opacity: trafficHover.hovered ? 0.88 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                    onPaint: { var c=getContext("2d"); c.clearRect(0,0,width,height); c.save(); c.translate(width/2,height/2); c.strokeStyle="#995700"; c.lineWidth=1.25; c.lineCap="round"; c.beginPath(); c.moveTo(-2.8,0); c.lineTo(2.8,0); c.stroke(); c.restore() }
-                                }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.showMinimized() }
-                            }
-                            Rectangle {
-                                width: 12; height: 12; radius: 6; color: "#28c840"
-                                Canvas {
-                                    anchors.fill: parent; antialiasing: true
-                                    opacity: trafficHover.hovered ? 0.82 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                    onPaint: { var c=getContext("2d"); c.clearRect(0,0,width,height); c.save(); c.translate(width/2,height/2); c.fillStyle="#006500"; c.beginPath(); c.moveTo(-1.3,-2.6); c.lineTo(2.6,-2.6); c.lineTo(2.6,1.3); c.closePath(); c.fill(); c.beginPath(); c.moveTo(-2.6,-1.3); c.lineTo(-2.6,2.6); c.lineTo(1.3,2.6); c.closePath(); c.fill(); c.restore() }
-                                }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.visibility === Window.Maximized ? root.showNormal() : root.showMaximized() }
-                            }
-                        }
-                    }
-
                     Text {
                         text: "Glass Music"
                         color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 16; font.weight: Font.Bold
-                        Layout.leftMargin: 6; Layout.topMargin: 4; Layout.bottomMargin: 4
+                        Layout.leftMargin: 6; Layout.topMargin: 8; Layout.bottomMargin: 6
                     }
 
                     Repeater {
@@ -575,6 +560,144 @@ ApplicationWindow {
                                 width: root.sidePaneOpen ? Math.min(parent.width, nowView.artSize + 24) : Math.min(parent.width - 40, Math.max(460, nowView.artSize + 96))
                                 spacing: root.sidePaneOpen ? Math.round(Math.min(20, Math.max(12, nowView.height * 0.016))) : 16
 
+                                // Click-to-switch Audio Visualizer (above album art, locked to exact art width)
+                                // Styles: 0 = Dense Spectrum Bars + Mirror, 1 = Dot Matrix, 2 = Flowing Glass Wave
+                                Item {
+                                    id: waveViz
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: false
+                                    Layout.preferredWidth: nowView.artSize
+                                    Layout.minimumWidth: nowView.artSize
+                                    Layout.maximumWidth: nowView.artSize
+                                    Layout.preferredHeight: 38
+                                    visible: music.hasTrack
+
+                                    property int style: 0
+                                    property real phase: 0.0
+                                    property real amp: music.playing ? 1.0 : 0.14
+                                    Behavior on amp { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+
+                                    Timer {
+                                        interval: 33
+                                        repeat: true
+                                        running: music.hasTrack && !music.miniMode && music.activeView === "now" && (music.playing || waveViz.amp > 0.16)
+                                        onTriggered: {
+                                            waveViz.phase += music.playing ? 0.11 : 0.025
+                                            waveCanvas.requestPaint()
+                                        }
+                                    }
+
+                                    onWidthChanged: waveCanvas.requestPaint()
+                                    onAmpChanged: waveCanvas.requestPaint()
+                                    onStyleChanged: waveCanvas.requestPaint()
+
+                                    Canvas {
+                                        id: waveCanvas
+                                        anchors.fill: parent
+                                        antialiasing: true
+                                        onPaint: {
+                                            var c = getContext("2d")
+                                            c.clearRect(0, 0, width, height)
+                                            var w = width
+                                            var h = height
+                                            var p = waveViz.phase
+                                            var a = waveViz.amp
+
+                                            function energy(t) {
+                                                var env = Math.pow(Math.sin(t * Math.PI), 0.75)
+                                                var v = 0.45
+                                                      + 0.30 * Math.sin(t * 14.0 + p * 1.4)
+                                                      + 0.18 * Math.cos(t * 27.0 - p * 2.1)
+                                                      + 0.14 * Math.sin(t * 9.0 - p * 0.9)
+                                                return Math.max(0.08, Math.min(1.0, v)) * env * a
+                                            }
+
+                                            if (waveViz.style === 0) {
+                                                // Dense rounded spectrum bars with soft bottom reflection
+                                                var count = 36
+                                                var gap = 3
+                                                var barW = Math.max(2, (w - gap * (count - 1)) / count)
+                                                var baseLine = h * 0.70
+                                                var maxH = h * 0.64
+                                                var grad = c.createLinearGradient(0, 0, 0, baseLine)
+                                                grad.addColorStop(0.0, "rgba(255, 255, 255, 0.94)")
+                                                grad.addColorStop(0.65, "rgba(255, 255, 255, 0.62)")
+                                                grad.addColorStop(1.0, "rgba(48, 209, 88, 0.55)")
+                                                for (var i = 0; i < count; ++i) {
+                                                    var t = (i + 0.5) / count
+                                                    var bh = Math.max(3, energy(t) * maxH)
+                                                    var x = i * (barW + gap)
+                                                    var r = Math.min(barW / 2, bh / 2)
+                                                    c.fillStyle = grad
+                                                    c.beginPath()
+                                                    c.roundedRect(x, baseLine - bh, barW, bh, r, r)
+                                                    c.fill()
+                                                    // Subtle reflection below baseline
+                                                    var rh = Math.max(2, bh * 0.28)
+                                                    c.fillStyle = "rgba(255, 255, 255, 0.18)"
+                                                    c.beginPath()
+                                                    c.roundedRect(x, baseLine + 2, barW, rh, r, r)
+                                                    c.fill()
+                                                }
+                                            } else if (waveViz.style === 1) {
+                                                // LED Dot-Matrix EQ
+                                                var cols = 28
+                                                var rows = 6
+                                                var stepX = w / cols
+                                                var dotR = Math.max(1.5, Math.min(2.6, (stepX - 4) * 0.4))
+                                                var rowGap = (h - 4) / rows
+                                                for (var cx = 0; cx < cols; ++cx) {
+                                                    var ct = (cx + 0.5) / cols
+                                                    var lit = Math.max(1, Math.round(energy(ct) * rows))
+                                                    var dx = cx * stepX + stepX * 0.5
+                                                    for (var ry = 0; ry < lit; ++ry) {
+                                                        var dy = h - 4 - ry * rowGap - rowGap * 0.5
+                                                        var frac = ry / Math.max(1, rows - 1)
+                                                        if (frac > 0.72) c.fillStyle = "rgba(255, 255, 255, 0.95)"
+                                                        else if (frac > 0.35) c.fillStyle = "rgba(255, 255, 255, 0.68)"
+                                                        else c.fillStyle = "rgba(48, 209, 88, 0.78)"
+                                                        c.beginPath()
+                                                        c.arc(dx, dy, dotR, 0, Math.PI * 2)
+                                                        c.fill()
+                                                    }
+                                                }
+                                            } else {
+                                                // Flowing dual-wave Liquid Glass ribbon
+                                                var mid = h * 0.5
+                                                var maxA = (h * 0.40) * a
+                                                function drawWave(freq, speed, scale, color, lineW) {
+                                                    c.beginPath()
+                                                    for (var wx = 0; wx <= w; wx += 3) {
+                                                        var wt = wx / w
+                                                        var env = Math.sin(wt * Math.PI); env = env * env
+                                                        var wy = mid + Math.sin(wt * Math.PI * freq + p * speed) * maxA * scale * env
+                                                                     + Math.sin(wt * Math.PI * (freq * 1.7) - p * speed * 0.7) * maxA * scale * 0.35 * env
+                                                        if (wx === 0) c.moveTo(wx, wy)
+                                                        else c.lineTo(wx, wy)
+                                                    }
+                                                    c.strokeStyle = color
+                                                    c.lineWidth = lineW
+                                                    c.lineCap = "round"
+                                                    c.stroke()
+                                                }
+                                                drawWave(6.0, 0.85, 0.85, "rgba(255, 255, 255, 0.18)", 6.0)
+                                                drawWave(8.5, -1.15, 0.72, "rgba(48, 209, 88, 0.48)", 2.2)
+                                                drawWave(6.0, 1.0, 0.95, "rgba(255, 255, 255, 0.88)", 2.0)
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: waveViz.style = (waveViz.style + 1) % 3
+                                        ToolTip.visible: containsMouse
+                                        ToolTip.delay: 400
+                                        ToolTip.text: waveViz.style === 0 ? "Spectrum Bars (click to switch)" : (waveViz.style === 1 ? "Dot Matrix (click to switch)" : "Liquid Wave (click to switch)")
+                                        hoverEnabled: true
+                                    }
+                                }
+
                                 // Album art card
                                 Item {
                                     Layout.alignment: Qt.AlignHCenter
@@ -611,39 +734,6 @@ ApplicationWindow {
                                             spacing: 8
                                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "♫"; color: Qt.rgba(1,1,1,0.88); font.pixelSize: Math.round(nowView.artSize * 0.28) }
                                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: music.hasTrack ? music.album : "Spotify Connect"; color: Qt.rgba(1,1,1,0.68); font.family: "Inter"; font.pixelSize: 13 }
-                                        }
-                                    }
-                                }
-
-                                // Subtle Live Audio Visualizer Waveform (reacts smoothly to playback)
-                                Row {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    visible: music.hasTrack
-                                    spacing: 4
-                                    height: 18
-                                    Repeater {
-                                        model: [
-                                            { lo: 3, hi: 9,  d: 440 }, { lo: 4, hi: 14, d: 350 },
-                                            { lo: 3, hi: 17, d: 520 }, { lo: 5, hi: 12, d: 400 },
-                                            { lo: 4, hi: 18, d: 460 }, { lo: 3, hi: 15, d: 380 },
-                                            { lo: 4, hi: 11, d: 500 }, { lo: 3, hi: 16, d: 420 },
-                                            { lo: 5, hi: 13, d: 360 }, { lo: 3, hi: 17, d: 490 },
-                                            { lo: 4, hi: 10, d: 430 }, { lo: 3, hi: 14, d: 390 },
-                                            { lo: 4, hi: 16, d: 470 }, { lo: 3, hi: 8,  d: 530 }
-                                        ]
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            required property int index
-                                            width: 3; radius: 1.5
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            color: Qt.rgba(0.19, 0.85, 0.42, music.playing ? 0.62 : 0.22)
-                                            height: music.playing ? modelData.hi : modelData.lo
-                                            SequentialAnimation on height {
-                                                running: music.playing && !music.miniMode && music.activeView === "now"
-                                                loops: Animation.Infinite
-                                                NumberAnimation { to: modelData.hi; duration: modelData.d; easing.type: Easing.InOutSine }
-                                                NumberAnimation { to: modelData.lo; duration: modelData.d + 40; easing.type: Easing.InOutSine }
-                                            }
                                         }
                                     }
                                 }
@@ -738,39 +828,96 @@ ApplicationWindow {
                                     }
                                 }
 
-                                // Transport controls
+                                // Transport controls (crisp vector Canvas icons — no Windows color emoji)
                                 Row {
                                     Layout.alignment: Qt.AlignHCenter
                                     spacing: root.sidePaneOpen ? 18 : 26
                                     Rectangle {
                                         width: 34; height: 34; radius: 17; anchors.verticalCenter: parent.verticalCenter
-                                        color: music.shuffle ? Qt.rgba(0.19,0.82,0.35,0.24) : "transparent"
-                                        Text { anchors.centerIn: parent; text: "⇄"; color: music.shuffle ? "#30d158" : Qt.rgba(1,1,1,0.68); font.pixelSize: 16 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.toggleShuffle() }
+                                        color: music.shuffle ? Qt.rgba(0.19,0.82,0.35,0.24) : (shufM.containsMouse ? Qt.rgba(1,1,1,0.10) : "transparent")
+                                        Canvas {
+                                            width: 16; height: 16; anchors.centerIn: parent; antialiasing: true
+                                            property bool on: music.shuffle
+                                            onOnChanged: requestPaint()
+                                            onPaint: {
+                                                var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                                c.strokeStyle = on ? "#30d158" : "rgba(255,255,255,0.72)"
+                                                c.lineWidth = 1.6; c.lineCap = "round"; c.lineJoin = "round"
+                                                c.beginPath(); c.moveTo(2, 4.5); c.lineTo(5.2, 4.5); c.lineTo(10.8, 11.5); c.lineTo(13.8, 11.5); c.stroke()
+                                                c.beginPath(); c.moveTo(2, 11.5); c.lineTo(5.2, 11.5); c.lineTo(7.1, 9.1); c.stroke()
+                                                c.beginPath(); c.moveTo(9.0, 6.8); c.lineTo(10.8, 4.5); c.lineTo(13.8, 4.5); c.stroke()
+                                                c.beginPath(); c.moveTo(12, 2.7); c.lineTo(14.1, 4.5); c.lineTo(12, 6.3); c.stroke()
+                                                c.beginPath(); c.moveTo(12, 9.7); c.lineTo(14.1, 11.5); c.lineTo(12, 13.3); c.stroke()
+                                            }
+                                        }
+                                        MouseArea { id: shufM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.toggleShuffle() }
                                     }
                                     Rectangle {
                                         width: 44; height: 44; radius: 22; anchors.verticalCenter: parent.verticalCenter
-                                        color: Qt.rgba(1, 1, 1, 0.14)
-                                        Text { anchors.centerIn: parent; text: "⏮"; color: "#f5f5f7"; font.pixelSize: 18 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.prevTrack() }
+                                        color: prevM.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.14)
+                                        Canvas {
+                                            width: 18; height: 18; anchors.centerIn: parent; antialiasing: true
+                                            onPaint: {
+                                                var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#f5f5f7"
+                                                c.beginPath(); c.roundedRect(2.2, 2.5, 2.4, 13, 1.1, 1.1); c.fill()
+                                                c.beginPath(); c.moveTo(15.2, 2.8); c.lineTo(5.8, 9); c.lineTo(15.2, 15.2); c.closePath(); c.fill()
+                                            }
+                                        }
+                                        MouseArea { id: prevM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.prevTrack() }
                                     }
                                     Rectangle {
                                         width: 60; height: 60; radius: 30; anchors.verticalCenter: parent.verticalCenter
-                                        color: "#1db954"
-                                        Text { anchors.centerIn: parent; text: music.playing ? "⏸" : "▶"; color: "#0b0f0c"; font.pixelSize: 22; font.weight: Font.Bold }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.playPause() }
+                                        color: playM.containsMouse ? "#25d061" : "#1db954"
+                                        Canvas {
+                                            width: 22; height: 22; anchors.centerIn: parent; antialiasing: true
+                                            property bool playing: music.playing
+                                            onPlayingChanged: requestPaint()
+                                            onPaint: {
+                                                var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#0b0f0c"
+                                                if (playing) {
+                                                    c.beginPath(); c.roundedRect(3.5, 2.5, 5.2, 17, 1.6, 1.6); c.fill()
+                                                    c.beginPath(); c.roundedRect(13.3, 2.5, 5.2, 17, 1.6, 1.6); c.fill()
+                                                } else {
+                                                    c.beginPath(); c.moveTo(5.5, 2.5); c.lineTo(19, 11); c.lineTo(5.5, 19.5); c.closePath(); c.fill()
+                                                }
+                                            }
+                                        }
+                                        MouseArea { id: playM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.playPause() }
                                     }
                                     Rectangle {
                                         width: 44; height: 44; radius: 22; anchors.verticalCenter: parent.verticalCenter
-                                        color: Qt.rgba(1, 1, 1, 0.14)
-                                        Text { anchors.centerIn: parent; text: "⏭"; color: "#f5f5f7"; font.pixelSize: 18 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.nextTrack() }
+                                        color: nextM.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.14)
+                                        Canvas {
+                                            width: 18; height: 18; anchors.centerIn: parent; antialiasing: true
+                                            onPaint: {
+                                                var c = getContext("2d"); c.clearRect(0, 0, width, height); c.fillStyle = "#f5f5f7"
+                                                c.beginPath(); c.moveTo(2.8, 2.8); c.lineTo(12.2, 9); c.lineTo(2.8, 15.2); c.closePath(); c.fill()
+                                                c.beginPath(); c.roundedRect(13.4, 2.5, 2.4, 13, 1.1, 1.1); c.fill()
+                                            }
+                                        }
+                                        MouseArea { id: nextM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.nextTrack() }
                                     }
                                     Rectangle {
                                         width: 34; height: 34; radius: 17; anchors.verticalCenter: parent.verticalCenter
-                                        color: music.repeatMode !== "off" ? Qt.rgba(0.19,0.82,0.35,0.24) : "transparent"
-                                        Text { anchors.centerIn: parent; text: music.repeatMode === "track" ? "①" : "↻"; color: music.repeatMode !== "off" ? "#30d158" : Qt.rgba(1,1,1,0.68); font.pixelSize: 15 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.cycleRepeat() }
+                                        color: music.repeatMode !== "off" ? Qt.rgba(0.19,0.82,0.35,0.24) : (repM.containsMouse ? Qt.rgba(1,1,1,0.10) : "transparent")
+                                        Canvas {
+                                            width: 16; height: 16; anchors.centerIn: parent; antialiasing: true
+                                            property string mode: music.repeatMode
+                                            onModeChanged: requestPaint()
+                                            onPaint: {
+                                                var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                                var col = mode !== "off" ? "#30d158" : "rgba(255,255,255,0.72)"
+                                                c.strokeStyle = col; c.lineWidth = 1.6; c.lineCap = "round"; c.lineJoin = "round"
+                                                c.beginPath(); c.moveTo(2.5, 7.2); c.lineTo(2.5, 6); c.quadraticCurveTo(2.5, 4.2, 4.5, 4.2); c.lineTo(11.8, 4.2); c.stroke()
+                                                c.beginPath(); c.moveTo(10.2, 2.4); c.lineTo(12.4, 4.2); c.lineTo(10.2, 6.0); c.stroke()
+                                                c.beginPath(); c.moveTo(13.5, 8.8); c.lineTo(13.5, 10); c.quadraticCurveTo(13.5, 11.8, 11.5, 11.8); c.lineTo(4.2, 11.8); c.stroke()
+                                                c.beginPath(); c.moveTo(5.8, 10.0); c.lineTo(3.6, 11.8); c.lineTo(5.8, 13.6); c.stroke()
+                                                if (mode === "track") {
+                                                    c.fillStyle = col; c.font = "bold 7px Inter, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("1", 8, 8.2)
+                                                }
+                                            }
+                                        }
+                                        MouseArea { id: repM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.cycleRepeat() }
                                     }
                                 }
 
@@ -780,7 +927,19 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.maximumWidth: 340
                                     spacing: 10
-                                    Text { text: "🔈"; color: Qt.rgba(1,1,1,0.64); font.pixelSize: 14 }
+                                    Canvas {
+                                        width: 16; height: 16; antialiasing: true
+                                        property int vol: music.volume
+                                        onVolChanged: requestPaint()
+                                        onPaint: {
+                                            var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                            c.fillStyle = "rgba(255,255,255,0.68)"
+                                            c.beginPath(); c.moveTo(2, 6); c.lineTo(5, 6); c.lineTo(8.8, 3); c.lineTo(8.8, 13); c.lineTo(5, 10); c.lineTo(2, 10); c.closePath(); c.fill()
+                                            c.strokeStyle = "rgba(255,255,255,0.68)"; c.lineWidth = 1.4; c.lineCap = "round"
+                                            if (vol > 0) { c.beginPath(); c.arc(9.2, 8, 2.8, -0.75, 0.75); c.stroke() }
+                                            if (vol > 50) { c.beginPath(); c.arc(9.2, 8, 5.2, -0.75, 0.75); c.stroke() }
+                                        }
+                                    }
                                     Item {
                                         Layout.fillWidth: true; Layout.preferredHeight: 16
                                         Rectangle {

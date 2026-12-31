@@ -71,10 +71,31 @@ if (Test-Path $WinDeploy) {
 $Launcher = @"
 @echo off
 cd /d "%~dp0"
-start "" /B glassmusicd.exe
+if exist "%LOCALAPPDATA%\glassmusic\soloist.exe" (
+    tasklist /FI "IMAGENAME eq soloist.exe" 2>nul | find /I "soloist.exe" >nul
+    if errorlevel 1 (
+        start "Glass Music Soloist" /MIN "%LOCALAPPDATA%\glassmusic\soloist.exe" -n "Glass Music (Lossless)" --integrator-name glassmusic --ws 127.0.0.1:8912 --cache-size 1024
+    )
+)
+if exist "soloist-mdns-bridge.py" (
+    if exist "%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe" (
+        powershell -NoProfile -Command "if (Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -like '*soloist-mdns-bridge.py*' }) { exit 0 } else { exit 1 }" >nul 2>&1
+        if errorlevel 1 (
+            start "" "%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe" "%~dp0soloist-mdns-bridge.py"
+        )
+    )
+)
+tasklist /FI "IMAGENAME eq glassmusicd.exe" 2>nul | find /I "glassmusicd.exe" >nul
+if errorlevel 1 (
+    start "glassmusicd" /MIN glassmusicd.exe
+)
 timeout /t 1 /nobreak >nul
 start "" glassmusic-ui.exe
 "@
+$BridgeSrc = Join-Path $Root "scripts\soloist-mdns-bridge.py"
+if (Test-Path $BridgeSrc) {
+    Copy-Item $BridgeSrc $Stage -Force
+}
 Set-Content -Path (Join-Path $Stage "Start-GlassMusic.bat") -Value $Launcher -Encoding ASCII
 
 Write-Host ""

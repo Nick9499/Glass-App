@@ -63,8 +63,8 @@ pub fn restrict_file_perms(path: &Path) {
 pub fn open_url(url: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -98,8 +98,9 @@ pub fn find_soloist_bin() -> Option<String> {
     let candidates: Vec<PathBuf> = {
         let mut v = Vec::new();
         if let Some(la) = std::env::var_os("LOCALAPPDATA") {
-            v.push(PathBuf::from(la).join("glassmusic").join("soloist.exe"));
-            v.push(PathBuf::from(la).join("soloist").join("soloist.exe"));
+            let la = PathBuf::from(la);
+            v.push(la.join("glassmusic").join("soloist.exe"));
+            v.push(la.join("soloist").join("soloist.exe"));
         }
         v.push(PathBuf::from("soloist.exe"));
         v

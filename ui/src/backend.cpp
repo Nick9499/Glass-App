@@ -73,12 +73,16 @@ MusicBackend::MusicBackend(bool mockMode, const QString &initialView, bool mini,
     connect(&m_pollTimer, &QTimer::timeout, this, &MusicBackend::refreshState);
     m_pollTimer.start();
 
-    // Silky 33ms (~30fps) interpolation tick for liquid-smooth letter-by-letter lyric sweep
+    // Wall-clock anchored 33ms (~30fps) tick so lyrics never drift behind audio on Windows coarse timers
+    m_tickTimer.setTimerType(Qt::PreciseTimer);
     m_tickTimer.setInterval(33);
     connect(&m_tickTimer, &QTimer::timeout, this, [this]() {
-        if (m_playing && m_durationMs > 0 && m_positionMs + 33 <= m_durationMs) {
-            m_positionMs += 33;
-            emit progressChanged();
+        if (m_playing && m_durationMs > 0 && m_posClock.isValid()) {
+            const int nextPos = qBound(0, m_posAnchorMs + static_cast<int>(m_posClock.elapsed()), m_durationMs);
+            if (nextPos != m_positionMs) {
+                m_positionMs = nextPos;
+                emit progressChanged();
+            }
         }
     });
     m_tickTimer.start();
@@ -271,10 +275,13 @@ void MusicBackend::refreshState() {
     const QString newTitle = res.value(QStringLiteral("title")).toString();
     const bool newPlaying = res.value(QStringLiteral("playing")).toBool();
     const bool trackChanged = (newTitle != m_title);
+    const bool playStateChanged = (newPlaying != m_playing);
 
     m_durationMs = newDur;
-    if (trackChanged || !newPlaying || qAbs(newPos - m_positionMs) > 1200) {
+    if (trackChanged || playStateChanged || !newPlaying || !m_posClock.isValid() || qAbs(newPos - m_positionMs) > 200) {
         m_positionMs = newPos;
+        m_posAnchorMs = newPos;
+        m_posClock.restart();
     }
     m_playing = newPlaying;
     m_title = newTitle;
@@ -319,6 +326,8 @@ void MusicBackend::playPause() {
     if (m_mockMode) { m_playing = !m_playing; emit stateChanged(); return; }
     request({{QStringLiteral("cmd"), QStringLiteral("toggle")}});
     m_playing = !m_playing;
+    m_posAnchorMs = m_positionMs;
+    m_posClock.restart();
     emit stateChanged();
     QTimer::singleShot(300, this, &MusicBackend::refreshState);
 }
@@ -337,6 +346,8 @@ void MusicBackend::prevTrack() {
 
 void MusicBackend::seekTo(int ms) {
     m_positionMs = qBound(0, ms, qMax(0, m_durationMs));
+    m_posAnchorMs = m_positionMs;
+    m_posClock.restart();
     emit progressChanged();
     if (m_mockMode) return;
     request({{QStringLiteral("cmd"), QStringLiteral("seek")}, {QStringLiteral("position_ms"), m_positionMs}});

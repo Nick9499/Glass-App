@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -194,6 +195,8 @@ private:
     QString m_artUrl;
     int m_durationMs = 0;
     int m_positionMs = 0;
+    int m_posAnchorMs = 0;
+    QElapsedTimer m_posClock;
     int m_volume = 80;
     bool m_shuffle = false;
     QString m_repeatMode = QStringLiteral("off");
