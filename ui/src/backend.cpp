@@ -319,6 +319,7 @@ void MusicBackend::refreshState() {
         m_lyricsLines.clear();
         m_lyricsFound = false;
         m_lyricsSynced = false;
+        m_lyricsWordSynced = false;
         emit lyricsChanged();
         fetchLyrics();
         if (m_spotifyConnected) loadQueue();
@@ -653,8 +654,8 @@ void MusicBackend::openSpotifyClient() {
 
 int MusicBackend::activeLyricIndex() const {
     if (!m_lyricsSynced || m_lyricsLines.isEmpty()) return -1;
-    // Slight onset lead (+120ms) so line activation lands on the vocal attack.
-    const int pos = m_positionMs + 120;
+    // Tighter +40ms lead for exact Apple Music syllable timestamps; +120ms for line-level LRC.
+    const int pos = lyricTimeMs();
     int active = -1;
     for (int i = 0; i < m_lyricsLines.size(); ++i) {
         const int ts = m_lyricsLines[i].toMap().value(QStringLiteral("time_ms")).toInt();
@@ -667,7 +668,13 @@ int MusicBackend::activeLyricIndex() const {
 double MusicBackend::activeLyricProgress() const {
     const int idx = activeLyricIndex();
     if (idx < 0 || idx >= m_lyricsLines.size()) return 0.0;
-    const int startMs = m_lyricsLines[idx].toMap().value(QStringLiteral("time_ms")).toInt();
+    const QVariantMap line = m_lyricsLines[idx].toMap();
+    const int startMs = line.value(QStringLiteral("time_ms")).toInt();
+    const int lineDur = line.value(QStringLiteral("duration_ms")).toInt();
+    const int pos = lyricTimeMs();
+    if (m_lyricsWordSynced && lineDur > 0) {
+        return qBound(0.0, static_cast<double>(pos - startMs) / qMax(1, lineDur), 1.0);
+    }
     int endMs = (idx + 1 < m_lyricsLines.size())
         ? m_lyricsLines[idx + 1].toMap().value(QStringLiteral("time_ms")).toInt()
         : qMin(m_durationMs > startMs ? m_durationMs : (startMs + 4200), startMs + 5000);
@@ -675,7 +682,7 @@ double MusicBackend::activeLyricProgress() const {
     // sweep across ~78% of the gap (max 4.2s) so pronunciation finishes with the vocal.
     const int gap = qMax(700, endMs - startMs);
     const int span = qBound(650, static_cast<int>(gap * 0.78), 4200);
-    return qBound(0.0, static_cast<double>((m_positionMs + 120) - startMs) / span, 1.0);
+    return qBound(0.0, static_cast<double>(pos - startMs) / span, 1.0);
 }
 
 bool MusicBackend::isInstrumental() const {
@@ -736,13 +743,15 @@ void MusicBackend::fetchLyrics() {
         }, 8000);
         const bool found = res.value(QStringLiteral("found")).toBool();
         const bool synced = res.value(QStringLiteral("synced")).toBool();
+        const bool wordSynced = res.value(QStringLiteral("word_synced")).toBool();
         const QVariantList lines = res.value(QStringLiteral("lines")).toArray().toVariantList();
-        QMetaObject::invokeMethod(this, [this, found, synced, lines, key, seq]() {
+        QMetaObject::invokeMethod(this, [this, found, synced, wordSynced, lines, key, seq]() {
             if (seq != m_lyricsReqSeq) return;
             m_lyricsLoading = false;
             if (key == (m_artist + QLatin1Char('|') + m_title)) {
                 m_lyricsFound = found;
                 m_lyricsSynced = synced;
+                m_lyricsWordSynced = wordSynced;
                 m_lyricsLines = lines;
                 emit lyricsChanged();
                 emit progressChanged();

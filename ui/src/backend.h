@@ -54,8 +54,10 @@ class MusicBackend : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY listsChanged)
     Q_PROPERTY(QVariantList lyricsLines READ lyricsLines NOTIFY lyricsChanged)
     Q_PROPERTY(bool lyricsSynced READ lyricsSynced NOTIFY lyricsChanged)
+    Q_PROPERTY(bool lyricsWordSynced READ lyricsWordSynced NOTIFY lyricsChanged)
     Q_PROPERTY(bool lyricsFound READ lyricsFound NOTIFY lyricsChanged)
     Q_PROPERTY(bool lyricsLoading READ lyricsLoading NOTIFY lyricsChanged)
+    Q_PROPERTY(int lyricTimeMs READ lyricTimeMs NOTIFY progressChanged)
     Q_PROPERTY(int activeLyricIndex READ activeLyricIndex NOTIFY progressChanged)
     Q_PROPERTY(double activeLyricProgress READ activeLyricProgress NOTIFY progressChanged)
     Q_PROPERTY(bool isInstrumental READ isInstrumental NOTIFY progressChanged)
@@ -109,8 +111,10 @@ public:
     QVariantList devices() const { return m_devices; }
     QVariantList lyricsLines() const { return m_lyricsLines; }
     bool lyricsSynced() const { return m_lyricsSynced; }
+    bool lyricsWordSynced() const { return m_lyricsWordSynced; }
     bool lyricsFound() const { return m_lyricsFound; }
     bool lyricsLoading() const { return m_lyricsLoading; }
+    int lyricTimeMs() const { return m_positionMs + (m_lyricsWordSynced ? 40 : 120); }
     int activeLyricIndex() const;
     double activeLyricProgress() const;
     bool isInstrumental() const;
@@ -221,6 +225,7 @@ private:
     QVariantList m_devices;
     QVariantList m_lyricsLines;
     bool m_lyricsSynced = false;
+    bool m_lyricsWordSynced = false;
     bool m_lyricsFound = false;
     bool m_lyricsLoading = false;
     int m_lyricsReqSeq = 0;

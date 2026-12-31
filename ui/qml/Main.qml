@@ -1135,15 +1135,37 @@ ApplicationWindow {
                                     readonly property int dist: music.activeLyricIndex >= 0 ? Math.abs(index - music.activeLyricIndex) : 1
                                     readonly property string romajiStr: modelData.romaji || ""
                                     readonly property bool showSub: music.showRomaji && romajiStr.length > 0
+                                    readonly property var timedWords: modelData.words || []
+                                    readonly property bool hasWordTimes: timedWords.length > 0
                                     readonly property var words: {
+                                        if (hasWordTimes) return timedWords
                                         var t = (modelData.text || "").trim()
                                         if (!t.length) return []
                                         return t.split(/\s+/)
                                     }
-                                    readonly property int totalChars: {
-                                        var n = 0
-                                        for (var i = 0; i < words.length; ++i) n += Math.max(2, words[i].length)
-                                        return Math.max(1, n)
+                                    function estWordWeight(w) {
+                                        var s = String(w || "")
+                                        if (!s.length) return 1.0
+                                        // CJK characters carry ~2-3 syllables each; Latin words scale with vowel groups
+                                        var cjk = (s.match(/[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7af]/g) || []).length
+                                        var latin = s.replace(/[^a-zA-Z]/g, "")
+                                        var syl = latin.length ? (latin.toLowerCase().match(/[aeiouy]+/g) || []).length : 0
+                                        var base = Math.max(0.9, cjk * 1.9 + Math.max(syl * 1.15, latin.length * 0.28))
+                                        // Add subtle breathing hold for trailing punctuation
+                                        if (/[,.!?…;:\u3001\u3002]$/.test(s)) base += 1.1
+                                        return base
+                                    }
+                                    readonly property var wordWeights: {
+                                        if (hasWordTimes) return []
+                                        var arr = []
+                                        for (var i = 0; i < words.length; ++i) arr.push(estWordWeight(words[i]))
+                                        return arr
+                                    }
+                                    readonly property real totalWeight: {
+                                        if (hasWordTimes) return 1.0
+                                        var n = 0.0
+                                        for (var i = 0; i < wordWeights.length; ++i) n += wordWeights[i]
+                                        return Math.max(1.0, n)
                                     }
 
                                     readonly property bool showIntroDots: music.isInstrumental && index === 0 && music.activeLyricIndex < 0
@@ -1196,30 +1218,39 @@ ApplicationWindow {
                                         id: activeFlow
                                         visible: lyrRow.isActive
                                         y: lyrRow.showIntroDots ? 40 : 0
-                                        width: parent.width; spacing: 10
+                                        width: parent.width; spacing: lyrRow.hasWordTimes ? 0 : 10
                                         Repeater {
                                             model: lyrRow.words
                                             delegate: Item {
-                                                required property string modelData
+                                                required property var modelData
                                                 required property int index
-                                                readonly property real wStart: { var acc = 0; for (var i = 0; i < index; ++i) acc += Math.max(2, lyrRow.words[i].length); return acc / lyrRow.totalChars }
-                                                readonly property real wEnd: { var acc = 0; for (var i = 0; i <= index; ++i) acc += Math.max(2, lyrRow.words[i].length); return acc / lyrRow.totalChars }
-                                                readonly property real prog: music.activeLyricProgress
-                                                readonly property real wordFill: Math.max(0.0, Math.min(1.0, (prog - wStart) / Math.max(0.0001, wEnd - wStart)))
+                                                readonly property string wText: lyrRow.hasWordTimes ? (modelData.text || "") : String(modelData)
+                                                readonly property real wStart: {
+                                                    if (lyrRow.hasWordTimes) return 0.0
+                                                    var acc = 0.0; for (var i = 0; i < index; ++i) acc += lyrRow.wordWeights[i]; return acc / lyrRow.totalWeight
+                                                }
+                                                readonly property real wEnd: {
+                                                    if (lyrRow.hasWordTimes) return 1.0
+                                                    var acc = 0.0; for (var i = 0; i <= index; ++i) acc += lyrRow.wordWeights[i]; return acc / lyrRow.totalWeight
+                                                }
+                                                readonly property real rawFill: lyrRow.hasWordTimes
+                                                    ? Math.max(0.0, Math.min(1.0, (music.lyricTimeMs - (modelData.time_ms || 0)) / Math.max(1, modelData.duration_ms || 1)))
+                                                    : Math.max(0.0, Math.min(1.0, (music.activeLyricProgress - wStart) / Math.max(0.0001, wEnd - wStart)))
+                                                readonly property real wordFill: rawFill
                                                 readonly property bool singing: wordFill > 0.0 && wordFill < 1.0
-                                                Text { id: wMeasure; visible: false; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold }
+                                                Text { id: wMeasure; visible: false; text: wText.replace(/ /g, "\u00a0"); font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold }
                                                 width: Math.min(wMeasure.implicitWidth, activeFlow.width); height: wBase.height
                                                 Item {
                                                     width: parent.width; height: parent.height
-                                                    y: singing ? -2 : 0
-                                                    scale: singing ? 1.04 : 1.0
-                                                    Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                                    Text { id: wBase; width: parent.width; wrapMode: Text.Wrap; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: Qt.rgba(1, 1, 1, 0.34) }
+                                                    y: singing ? -2.5 : 0
+                                                    scale: singing ? (lyrRow.hasWordTimes ? 1.055 : 1.04) : 1.0
+                                                    Behavior on y { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                                                    Text { id: wBase; width: parent.width; wrapMode: Text.Wrap; text: wText; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: Qt.rgba(1, 1, 1, 0.34) }
                                                     Item {
                                                         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
                                                         width: parent.width * wordFill; clip: true
-                                                        Text { width: wBase.width; wrapMode: Text.Wrap; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: singing ? "#e6ffed" : "#ffffff" }
+                                                        Text { width: wBase.width; wrapMode: Text.Wrap; text: wText; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: singing ? "#e6ffed" : "#ffffff" }
                                                     }
                                                 }
                                             }

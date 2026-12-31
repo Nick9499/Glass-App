@@ -1,4 +1,7 @@
-//! Zero-auth synced lyrics fetcher (LRCLIB) + persistent disk cache + offline Japanese Kana -> Romaji.
+//! Zero-auth synced lyrics fetcher:
+//!   1. LyricsPlus (Apple Music / Musixmatch word & syllable-level TTML JSON)
+//!   2. Fallback: LRCLIB (line-level LRC)
+//! Includes persistent disk cache and offline Japanese Kana -> Romaji.
 
 use std::collections::HashMap;
 use std::fs;
@@ -160,7 +163,7 @@ fn parse_lrc(lrc: &str) -> String {
         }
         let romaji = romanize_line(txt);
         arr.push_str(&format!(
-            "{{\"time_ms\":{},\"text\":{},\"romaji\":{}}}",
+            "{{\"time_ms\":{},\"duration_ms\":0,\"text\":{},\"romaji\":{},\"words\":[]}}",
             ms,
             json::quoted(txt),
             json::quoted(&romaji)
@@ -184,13 +187,111 @@ fn plain_to_json(plain: &str) -> String {
         first = false;
         let romaji = romanize_line(t);
         arr.push_str(&format!(
-            "{{\"time_ms\":0,\"text\":{},\"romaji\":{}}}",
+            "{{\"time_ms\":0,\"duration_ms\":0,\"text\":{},\"romaji\":{},\"words\":[]}}",
             json::quoted(t),
             json::quoted(&romaji)
         ));
     }
     arr.push(']');
     arr
+}
+
+fn fetch_lyricsplus(artist: &str, title: &str, album: &str, duration_ms: u64) -> Option<String> {
+    let dur_secs = duration_ms / 1000;
+    let mut url = format!(
+        "https://lyricsplus.binimum.org/v2/lyrics/get?title={}&artist={}",
+        oauth::url_encode(title),
+        oauth::url_encode(artist),
+    );
+    if !album.is_empty() {
+        url.push_str("&album=");
+        url.push_str(&oauth::url_encode(album));
+    }
+    if dur_secs > 0 {
+        url.push_str(&format!("&duration={}", dur_secs));
+    }
+
+    let mut curl_cmd = Command::new(platform::curl_bin());
+    crate::platform::hide_console(&mut curl_cmd);
+    let out = curl_cmd
+        .args(["-sS", "--max-time", "5", "-A", "GlassMusic/0.3", &url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let body = String::from_utf8_lossy(&out.stdout);
+    let ltype = json::get_top_str(&body, "type").unwrap_or_default();
+    let lyrics_raw = json::get_top_raw(&body, "lyrics")?;
+    let items = json::split_array(&lyrics_raw);
+    if items.is_empty() {
+        return None;
+    }
+
+    let mut arr = String::from("[");
+    let mut count = 0usize;
+    let mut any_words = false;
+    for it in items {
+        let text = json::get_top_str(it, "text").unwrap_or_default();
+        if text.trim().is_empty() {
+            continue;
+        }
+        let time_ms = json::get_top_i64(it, "time").unwrap_or(0).max(0) as u64;
+        let duration_ms = json::get_top_i64(it, "duration").unwrap_or(0).max(0) as u64;
+        let romaji = romanize_line(&text);
+
+        let mut words_json = String::from("[");
+        let mut wcount = 0usize;
+        if let Some(syl_raw) = json::get_top_raw(it, "syllabus") {
+            for syl in json::split_array(&syl_raw) {
+                let stxt = json::get_top_str(syl, "text").unwrap_or_default();
+                if stxt.is_empty() {
+                    continue;
+                }
+                let stime = json::get_top_i64(syl, "time").unwrap_or(time_ms as i64).max(0) as u64;
+                let sdur = json::get_top_i64(syl, "duration").unwrap_or(0).max(0) as u64;
+                if wcount > 0 {
+                    words_json.push(',');
+                }
+                words_json.push_str(&format!(
+                    "{{\"time_ms\":{},\"duration_ms\":{},\"text\":{}}}",
+                    stime,
+                    sdur,
+                    json::quoted(&stxt)
+                ));
+                wcount += 1;
+            }
+        }
+        words_json.push(']');
+        if wcount > 0 {
+            any_words = true;
+        }
+
+        if count > 0 {
+            arr.push(',');
+        }
+        arr.push_str(&format!(
+            "{{\"time_ms\":{},\"duration_ms\":{},\"text\":{},\"romaji\":{},\"words\":{}}}",
+            time_ms,
+            duration_ms,
+            json::quoted(&text),
+            json::quoted(&romaji),
+            words_json
+        ));
+        count += 1;
+    }
+    arr.push(']');
+    if count == 0 {
+        return None;
+    }
+    let is_word = any_words && ltype.eq_ignore_ascii_case("word");
+    Some(format!(
+        "{{\"ok\":true,\"found\":true,\"synced\":true,\"word_synced\":{},\"lines\":{}}}",
+        if is_word { "true" } else { "false" },
+        arr
+    ))
 }
 
 pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, duration_ms: u64) -> String {
@@ -202,11 +303,11 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
         return hit.json_payload.clone();
     }
 
-    // Check persistent disk cache (0ms offline repeat loads!)
+    // Check persistent disk cache (0ms offline repeat loads; requires v2 word_synced schema)
     let disk_file = platform::lyrics_cache_dir().join(format!("{}.json", fnv1a_64(&cache_key)));
     if let Ok(disk_json) = fs::read_to_string(&disk_file)
         && disk_json.contains("\"found\":true")
-        && disk_json.contains("\"romaji\"")
+        && disk_json.contains("\"word_synced\"")
     {
         if let Ok(mut map) = cache.lock() {
             map.insert(cache_key, CachedLyrics { json_payload: disk_json.clone() });
@@ -214,6 +315,16 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
         return disk_json;
     }
 
+    // 1. Try true syllable/word-level lyrics via LyricsPlus (Apple Music TTML)
+    if let Some(word_payload) = fetch_lyricsplus(primary_artist, title, album, duration_ms) {
+        let _ = fs::write(&disk_file, &word_payload);
+        if let Ok(mut map) = cache.lock() {
+            map.insert(cache_key, CachedLyrics { json_payload: word_payload.clone() });
+        }
+        return word_payload;
+    }
+
+    // 2. Fallback to LRCLIB line-level synced lyrics
     let dur_secs = duration_ms / 1000;
     let url = if dur_secs > 0 {
         format!(
@@ -234,7 +345,7 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
     let mut curl_cmd = Command::new(platform::curl_bin());
     crate::platform::hide_console(&mut curl_cmd);
     let out = curl_cmd
-        .args(["-sS", "--max-time", "6", "-A", "GlassMusic/0.2", &url])
+        .args(["-sS", "--max-time", "6", "-A", "GlassMusic/0.3", &url])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
@@ -245,16 +356,16 @@ pub fn fetch(cache: &LyricsCache, artist: &str, title: &str, album: &str, durati
             if let Some(synced) = json::get_top_str(&body, "syncedLyrics")
                 && !synced.trim().is_empty()
             {
-                format!("{{\"ok\":true,\"found\":true,\"synced\":true,\"lines\":{}}}", parse_lrc(&synced))
+                format!("{{\"ok\":true,\"found\":true,\"synced\":true,\"word_synced\":false,\"lines\":{}}}", parse_lrc(&synced))
             } else if let Some(plain) = json::get_top_str(&body, "plainLyrics")
                 && !plain.trim().is_empty()
             {
-                format!("{{\"ok\":true,\"found\":true,\"synced\":false,\"lines\":{}}}", plain_to_json(&plain))
+                format!("{{\"ok\":true,\"found\":true,\"synced\":false,\"word_synced\":false,\"lines\":{}}}", plain_to_json(&plain))
             } else {
                 fetch_search_fallback(primary_artist, title)
             }
         }
-        _ => "{\"ok\":true,\"found\":false,\"synced\":false,\"lines\":[]}".to_string(),
+        _ => "{\"ok\":true,\"found\":false,\"synced\":false,\"word_synced\":false,\"lines\":[]}".to_string(),
     };
 
     if payload.contains("\"found\":true") {
@@ -288,15 +399,15 @@ fn fetch_search_fallback(artist: &str, title: &str) -> String {
         if let Some(synced) = json::get_top_str(it, "syncedLyrics")
             && !synced.trim().is_empty()
         {
-            return format!("{{\"ok\":true,\"found\":true,\"synced\":true,\"lines\":{}}}", parse_lrc(&synced));
+            return format!("{{\"ok\":true,\"found\":true,\"synced\":true,\"word_synced\":false,\"lines\":{}}}", parse_lrc(&synced));
         }
     }
     for it in &items {
         if let Some(plain) = json::get_top_str(it, "plainLyrics")
             && !plain.trim().is_empty()
         {
-            return format!("{{\"ok\":true,\"found\":true,\"synced\":false,\"lines\":{}}}", plain_to_json(&plain));
+            return format!("{{\"ok\":true,\"found\":true,\"synced\":false,\"word_synced\":false,\"lines\":{}}}", plain_to_json(&plain));
         }
     }
-    "{\"ok\":true,\"found\":false,\"synced\":false,\"lines\":[]}".to_string()
+    "{\"ok\":true,\"found\":false,\"synced\":false,\"word_synced\":false,\"lines\":[]}".to_string()
 }
