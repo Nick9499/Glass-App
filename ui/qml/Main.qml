@@ -546,30 +546,34 @@ ApplicationWindow {
                     visible: music.activeView === "now"
                     Layout.fillWidth: true; Layout.fillHeight: true
 
+                    readonly property bool wide3Col: width >= 1560 && music.lyricsOpen && !music.queueOpen && music.queueTracks.length > 0
+                    readonly property int sidePad: Math.round(Math.min(84, Math.max(24, width * 0.032)))
                     readonly property int artSize: root.sidePaneOpen
-                        ? Math.round(Math.min(420, Math.max(200, Math.min(width * 0.28, height * 0.44))))
-                        : Math.round(Math.min(440, Math.max(248, Math.min(width * 0.38, height * 0.45))))
-                    readonly property int titlePx: Math.round(Math.min(34, Math.max(19, artSize * 0.082)))
-                    readonly property int artistPx: Math.round(Math.min(18, Math.max(12, artSize * 0.044)))
-                    readonly property int activeLyrPx: Math.round(Math.min(42, Math.max(24, height * 0.036)))
-                    readonly property int inactiveLyrPx: Math.round(Math.min(32, Math.max(19, height * 0.028)))
+                        ? Math.round(Math.min(540, Math.max(210, Math.min(width * (wide3Col ? 0.25 : 0.30), height * 0.48))))
+                        : Math.round(Math.min(520, Math.max(256, Math.min(width * 0.38, height * 0.48))))
+                    readonly property int titlePx: Math.round(Math.min(38, Math.max(19, artSize * 0.078)))
+                    readonly property int artistPx: Math.round(Math.min(20, Math.max(12, artSize * 0.041)))
+                    readonly property int activeLyrPx: Math.round(Math.min(50, Math.max(24, height * 0.039)))
+                    readonly property int inactiveLyrPx: Math.round(Math.min(36, Math.max(19, height * 0.029)))
 
                     RowLayout {
                         anchors.centerIn: parent
-                        width: Math.min(parent.width - 48, root.sidePaneOpen ? 1680 : 660)
+                        width: root.sidePaneOpen
+                            ? Math.min(parent.width - nowView.sidePad * 2, 2240)
+                            : Math.min(parent.width - 48, Math.max(660, nowView.artSize + 180))
                         height: parent.height
-                        spacing: root.sidePaneOpen ? Math.round(Math.min(84, Math.max(28, parent.width * 0.042))) : 0
+                        spacing: root.sidePaneOpen ? Math.round(Math.min(72, Math.max(28, parent.width * 0.030))) : 0
 
                         // Left / Centered Player Pane
                         Item {
                             Layout.fillHeight: true
                             Layout.fillWidth: !root.sidePaneOpen
-                            Layout.preferredWidth: root.sidePaneOpen ? Math.max(320, Math.min(520, nowView.artSize + 36)) : -1
+                            Layout.preferredWidth: root.sidePaneOpen ? Math.max(320, Math.min(600, nowView.artSize + 40)) : -1
 
                             ColumnLayout {
                                 anchors.centerIn: parent
                                 width: root.sidePaneOpen ? Math.min(parent.width, nowView.artSize + 24) : Math.min(parent.width - 40, Math.max(460, nowView.artSize + 96))
-                                spacing: root.sidePaneOpen ? Math.round(Math.min(18, Math.max(12, nowView.height * 0.015))) : 16
+                                spacing: root.sidePaneOpen ? Math.round(Math.min(20, Math.max(12, nowView.height * 0.016))) : 16
 
                                 // Album art card
                                 Item {
@@ -986,18 +990,24 @@ ApplicationWindow {
                             }
                         }
 
-                        // Right Pane B: Inline Up Next Queue Drawer
+                        // Right Pane B: Inline Up Next Queue Drawer (also auto-docks on wide >=1560px fullscreen!)
                         ColumnLayout {
-                            visible: music.queueOpen
-                            Layout.fillWidth: true
+                            visible: music.queueOpen || nowView.wide3Col
+                            Layout.fillWidth: music.queueOpen
+                            Layout.preferredWidth: music.queueOpen ? -1 : Math.round(Math.min(410, Math.max(320, nowView.width * 0.175)))
                             Layout.fillHeight: true
-                            Layout.topMargin: 24
-                            Layout.bottomMargin: 24
+                            Layout.topMargin: nowView.wide3Col ? 56 : 24
+                            Layout.bottomMargin: nowView.wide3Col ? 56 : 24
                             spacing: 12
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { Layout.fillWidth: true; text: "Up Next"; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 22; font.weight: Font.Bold }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Up Next"
+                                    color: nowView.wide3Col ? Qt.rgba(1,1,1,0.88) : "#f5f5f7"
+                                    font.family: "Inter"; font.pixelSize: nowView.wide3Col ? 17 : 22; font.weight: Font.Bold
+                                }
                                 Rectangle {
                                     Layout.preferredWidth: 68; Layout.preferredHeight: 26; radius: 8; color: Qt.rgba(1,1,1,0.12)
                                     Text { anchors.centerIn: parent; text: "Refresh"; color: "#fff"; font.family: "Inter"; font.pixelSize: 11 }

@@ -201,6 +201,7 @@ void MusicBackend::toggleLyrics() {
     emit lyricsOpenChanged();
     if (m_lyricsOpen) {
         fetchLyrics();
+        if (m_spotifyConnected) loadQueue();
     }
 }
 
@@ -310,6 +311,7 @@ void MusicBackend::refreshState() {
         m_lyricsSynced = false;
         emit lyricsChanged();
         fetchLyrics();
+        if (m_spotifyConnected) loadQueue();
     }
 }
 
