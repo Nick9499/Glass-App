@@ -197,6 +197,7 @@ private:
     int m_positionMs = 0;
     int m_posAnchorMs = 0;
     QElapsedTimer m_posClock;
+    QElapsedTimer m_volHoldClock;
     int m_volume = 80;
     bool m_shuffle = false;
     QString m_repeatMode = QStringLiteral("off");

@@ -13,6 +13,7 @@ ApplicationWindow {
     title: "Glass Music"
 
     property bool newPlaylistOpen: false
+    property bool sidebarCollapsed: false
     property var ctxTrack: ({})
     property bool typingFocused: searchBox.activeFocus || cidInput.activeFocus || newPlInput.activeFocus
 
@@ -49,6 +50,7 @@ ApplicationWindow {
     Shortcut { sequence: "Q"; enabled: !root.typingFocused; onActivated: music.toggleQueue() }
     Shortcut { sequence: "H"; enabled: !root.typingFocused; onActivated: music.toggleLike() }
     Shortcut { sequence: "M"; enabled: !root.typingFocused; onActivated: music.toggleMini() }
+    Shortcut { sequence: "S"; enabled: !root.typingFocused; onActivated: root.sidebarCollapsed = !root.sidebarCollapsed }
     Shortcut {
         sequence: "Ctrl+K"
         onActivated: {
@@ -255,6 +257,7 @@ ApplicationWindow {
 
             // -------- LEFT SIDEBAR --------
             Rectangle {
+                visible: !root.sidebarCollapsed
                 Layout.preferredWidth: 230
                 Layout.fillHeight: true
                 color: Qt.rgba(0.14, 0.16, 0.22, 0.36)
@@ -360,7 +363,7 @@ ApplicationWindow {
                 }
             }
 
-            Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Qt.rgba(1, 1, 1, 0.10) }
+            Rectangle { visible: !root.sidebarCollapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Qt.rgba(1, 1, 1, 0.10) }
 
             // -------- MAIN CONTENT AREA --------
             ColumnLayout {
@@ -372,7 +375,27 @@ ApplicationWindow {
                     DragHandler { onActiveChanged: if (active) root.startSystemMove() }
 
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 22; anchors.rightMargin: 18; spacing: 10
+                        anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 18; spacing: 10
+                        // Minimal sidebar toggle (shortcut: S)
+                        Rectangle {
+                            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
+                            color: sbBtnM.containsMouse ? Qt.rgba(1,1,1,0.14) : (root.sidebarCollapsed ? Qt.rgba(1,1,1,0.08) : "transparent")
+                            Canvas {
+                                width: 15; height: 15; anchors.centerIn: parent; antialiasing: true
+                                onPaint: {
+                                    var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                    c.strokeStyle = "rgba(255,255,255,0.68)"; c.lineWidth = 1.4; c.lineJoin = "round"
+                                    c.beginPath(); c.roundedRect(1.5, 2.5, 12, 10, 2, 2); c.stroke()
+                                    c.beginPath(); c.moveTo(5.5, 2.5); c.lineTo(5.5, 12.5); c.stroke()
+                                }
+                            }
+                            MouseArea {
+                                id: sbBtnM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: root.sidebarCollapsed = !root.sidebarCollapsed
+                                ToolTip.visible: containsMouse; ToolTip.delay: 450
+                                ToolTip.text: root.sidebarCollapsed ? "Show sidebar (S)" : "Hide sidebar (S)"
+                            }
+                        }
                         Text {
                             Layout.fillWidth: true
                             text: music.statusMessage
@@ -531,8 +554,8 @@ ApplicationWindow {
                     visible: music.activeView === "now"
                     Layout.fillWidth: true; Layout.fillHeight: true
 
-                    readonly property bool wide3Col: width >= 1560 && music.lyricsOpen && !music.queueOpen && music.queueTracks.length > 0
-                    readonly property int sidePad: Math.round(Math.min(84, Math.max(24, width * 0.032)))
+                    readonly property bool wide3Col: false
+                    readonly property int sidePad: Math.round(Math.min(110, Math.max(28, width * 0.048)))
                     readonly property int artSize: root.sidePaneOpen
                         ? Math.round(Math.min(540, Math.max(210, Math.min(width * (wide3Col ? 0.25 : 0.30), height * 0.48))))
                         : Math.round(Math.min(520, Math.max(256, Math.min(width * 0.38, height * 0.48))))
@@ -797,30 +820,58 @@ ApplicationWindow {
                                     }
                                 }
 
-                                // Scrubber
+                                // Scrubber (click + smooth drag + hover thumb)
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 6
                                     Item {
                                         id: scrubTrack
-                                        Layout.fillWidth: true; Layout.preferredHeight: 16
+                                        Layout.fillWidth: true; Layout.preferredHeight: 18
+                                        property bool dragging: false
+                                        property real dragFrac: 0.0
+                                        readonly property real frac: dragging
+                                            ? dragFrac
+                                            : (music.durationMs > 0 ? Math.max(0.0, Math.min(1.0, music.positionMs / music.durationMs)) : 0.0)
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width; height: 6; radius: 3; color: Qt.rgba(1, 1, 1, 0.20)
+                                            width: parent.width; height: (scrubM.containsMouse || scrubTrack.dragging) ? 7 : 5; radius: height / 2; color: Qt.rgba(1, 1, 1, 0.20)
+                                            Behavior on height { NumberAnimation { duration: 110 } }
                                             Rectangle {
-                                                width: music.durationMs > 0 ? parent.width * Math.min(1, music.positionMs / music.durationMs) : 0
-                                                height: parent.height; radius: 3; color: "#1db954"
+                                                width: parent.width * scrubTrack.frac
+                                                height: parent.height; radius: height / 2; color: "#1db954"
+                                            }
+                                            Rectangle {
+                                                visible: scrubM.containsMouse || scrubTrack.dragging
+                                                width: scrubTrack.dragging ? 14 : 12; height: width; radius: width / 2
+                                                color: "#ffffff"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: Math.max(0, Math.min(parent.width - width, parent.width * scrubTrack.frac - width / 2))
                                             }
                                         }
                                         MouseArea {
-                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: function(m) {
-                                                if (music.durationMs > 0) music.seekTo(Math.round((m.x / width) * music.durationMs))
+                                            id: scrubM
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onPressed: function(m) {
+                                                if (music.durationMs <= 0) return
+                                                scrubTrack.dragging = true
+                                                scrubTrack.dragFrac = Math.max(0.0, Math.min(1.0, m.x / width))
                                             }
+                                            onPositionChanged: function(m) {
+                                                if (!scrubTrack.dragging) return
+                                                scrubTrack.dragFrac = Math.max(0.0, Math.min(1.0, m.x / width))
+                                            }
+                                            onReleased: function(m) {
+                                                if (!scrubTrack.dragging) return
+                                                scrubTrack.dragging = false
+                                                if (music.durationMs > 0) {
+                                                    music.seekTo(Math.round(Math.max(0.0, Math.min(1.0, m.x / width)) * music.durationMs))
+                                                }
+                                            }
+                                            onCanceled: scrubTrack.dragging = false
                                         }
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Text { text: music.formatMs(music.positionMs); color: Qt.rgba(1,1,1,0.62); font.family: "Inter"; font.pixelSize: 12 }
+                                        Text { text: music.formatMs(scrubTrack.dragging ? Math.round(scrubTrack.dragFrac * music.durationMs) : music.positionMs); color: Qt.rgba(1,1,1,0.62); font.family: "Inter"; font.pixelSize: 12 }
                                         Item { Layout.fillWidth: true }
                                         Text { visible: !root.sidePaneOpen; text: music.deviceName; color: Qt.rgba(1,1,1,0.52); font.family: "Inter"; font.pixelSize: 12 }
                                         Item { Layout.fillWidth: true }
@@ -921,38 +972,118 @@ ApplicationWindow {
                                     }
                                 }
 
-                                // Volume bar
+                                // Volume bar (click + smooth drag + scroll wheel + mute toggle)
                                 RowLayout {
+                                    id: volRow
                                     Layout.alignment: Qt.AlignHCenter
                                     Layout.fillWidth: true
                                     Layout.maximumWidth: 340
                                     spacing: 10
+                                    property int lastNonZeroVol: 50
+                                    property int displayVol: volTrack.dragging ? volTrack.dragVol : music.volume
                                     Canvas {
-                                        width: 16; height: 16; antialiasing: true
-                                        property int vol: music.volume
+                                        width: 18; height: 18; antialiasing: true
+                                        property int vol: volRow.displayVol
                                         onVolChanged: requestPaint()
                                         onPaint: {
                                             var c = getContext("2d"); c.clearRect(0, 0, width, height)
-                                            c.fillStyle = "rgba(255,255,255,0.68)"
-                                            c.beginPath(); c.moveTo(2, 6); c.lineTo(5, 6); c.lineTo(8.8, 3); c.lineTo(8.8, 13); c.lineTo(5, 10); c.lineTo(2, 10); c.closePath(); c.fill()
-                                            c.strokeStyle = "rgba(255,255,255,0.68)"; c.lineWidth = 1.4; c.lineCap = "round"
-                                            if (vol > 0) { c.beginPath(); c.arc(9.2, 8, 2.8, -0.75, 0.75); c.stroke() }
-                                            if (vol > 50) { c.beginPath(); c.arc(9.2, 8, 5.2, -0.75, 0.75); c.stroke() }
+                                            c.fillStyle = volM.containsMouse ? "#ffffff" : "rgba(255,255,255,0.72)"
+                                            c.beginPath(); c.moveTo(2.5, 6.8); c.lineTo(5.8, 6.8); c.lineTo(9.8, 3.4); c.lineTo(9.8, 14.6); c.lineTo(5.8, 11.2); c.lineTo(2.5, 11.2); c.closePath(); c.fill()
+                                            c.strokeStyle = c.fillStyle; c.lineWidth = 1.4; c.lineCap = "round"
+                                            if (vol === 0) {
+                                                c.beginPath(); c.moveTo(12.2, 6.8); c.lineTo(16.0, 11.2); c.moveTo(16.0, 6.8); c.lineTo(12.2, 11.2); c.stroke()
+                                            } else {
+                                                c.beginPath(); c.arc(10.2, 9, 2.8, -0.75, 0.75); c.stroke()
+                                                if (vol > 50) { c.beginPath(); c.arc(10.2, 9, 5.4, -0.75, 0.75); c.stroke() }
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: volM
+                                            anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (music.volume > 0) {
+                                                    volRow.lastNonZeroVol = music.volume
+                                                    music.setVolumeLevel(0)
+                                                } else {
+                                                    music.setVolumeLevel(volRow.lastNonZeroVol > 0 ? volRow.lastNonZeroVol : 50)
+                                                }
+                                            }
                                         }
                                     }
                                     Item {
-                                        Layout.fillWidth: true; Layout.preferredHeight: 16
+                                        id: volTrack
+                                        Layout.fillWidth: true; Layout.preferredHeight: 18
+                                        property bool dragging: false
+                                        property int dragVol: 0
+                                        property int pendingVol: -1
+                                        Timer {
+                                            id: volThrottle
+                                            interval: 120
+                                            repeat: false
+                                            onTriggered: {
+                                                if (volTrack.pendingVol >= 0) {
+                                                    music.setVolumeLevel(volTrack.pendingVol)
+                                                    volTrack.pendingVol = -1
+                                                }
+                                            }
+                                        }
+                                        function setFromX(mx, commit) {
+                                            var pct = Math.max(0, Math.min(100, Math.round((mx / Math.max(1, width)) * 100)))
+                                            dragVol = pct
+                                            if (commit) {
+                                                volThrottle.stop()
+                                                pendingVol = -1
+                                                music.setVolumeLevel(pct)
+                                            } else {
+                                                pendingVol = pct
+                                                if (!volThrottle.running) volThrottle.start()
+                                            }
+                                        }
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width; height: 5; radius: 2.5; color: Qt.rgba(1,1,1,0.20)
-                                            Rectangle { width: parent.width * (music.volume / 100.0); height: parent.height; radius: 2.5; color: "#f5f5f7" }
+                                            width: parent.width; height: (volArea.containsMouse || volTrack.dragging) ? 7 : 5; radius: height / 2; color: Qt.rgba(1,1,1,0.20)
+                                            Behavior on height { NumberAnimation { duration: 110 } }
+                                            Rectangle {
+                                                width: parent.width * (volRow.displayVol / 100.0)
+                                                height: parent.height; radius: height / 2
+                                                color: (volArea.containsMouse || volTrack.dragging) ? "#1db954" : "#f5f5f7"
+                                            }
+                                            Rectangle {
+                                                visible: volArea.containsMouse || volTrack.dragging
+                                                width: volTrack.dragging ? 14 : 12; height: width; radius: width / 2
+                                                color: "#ffffff"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: Math.max(0, Math.min(parent.width - width, parent.width * (volRow.displayVol / 100.0) - width / 2))
+                                            }
                                         }
                                         MouseArea {
-                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: function(m) { music.setVolumeLevel(Math.round((m.x / width) * 100)) }
+                                            id: volArea
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onPressed: function(m) {
+                                                volTrack.dragging = true
+                                                volTrack.setFromX(m.x, false)
+                                            }
+                                            onPositionChanged: function(m) {
+                                                if (!volTrack.dragging) return
+                                                volTrack.setFromX(m.x, false)
+                                            }
+                                            onReleased: function(m) {
+                                                if (!volTrack.dragging) return
+                                                volTrack.dragging = false
+                                                volTrack.setFromX(m.x, true)
+                                            }
+                                            onCanceled: {
+                                                volTrack.dragging = false
+                                                volThrottle.stop()
+                                                volTrack.pendingVol = -1
+                                            }
+                                            onWheel: function(w) {
+                                                var delta = w.angleDelta.y > 0 ? 5 : -5
+                                                music.setVolumeLevel(Math.max(0, Math.min(100, music.volume + delta)))
+                                            }
                                         }
                                     }
-                                    Text { text: music.volume + "%"; color: Qt.rgba(1,1,1,0.60); font.family: "Inter"; font.pixelSize: 12; Layout.preferredWidth: 34; horizontalAlignment: Text.AlignRight }
+                                    Text { text: volRow.displayVol + "%"; color: Qt.rgba(1,1,1,0.60); font.family: "Inter"; font.pixelSize: 12; Layout.preferredWidth: 38; horizontalAlignment: Text.AlignRight }
                                 }
                             }
                         }
@@ -1073,18 +1204,19 @@ ApplicationWindow {
                                                 readonly property real prog: music.activeLyricProgress
                                                 readonly property real wordFill: Math.max(0.0, Math.min(1.0, (prog - wStart) / Math.max(0.0001, wEnd - wStart)))
                                                 readonly property bool singing: wordFill > 0.0 && wordFill < 1.0
-                                                width: wBase.implicitWidth; height: wBase.implicitHeight
+                                                Text { id: wMeasure; visible: false; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold }
+                                                width: Math.min(wMeasure.implicitWidth, activeFlow.width); height: wBase.height
                                                 Item {
                                                     width: parent.width; height: parent.height
                                                     y: singing ? -2 : 0
                                                     scale: singing ? 1.04 : 1.0
                                                     Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                                     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                                    Text { id: wBase; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: Qt.rgba(1, 1, 1, 0.34) }
+                                                    Text { id: wBase; width: parent.width; wrapMode: Text.Wrap; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: Qt.rgba(1, 1, 1, 0.34) }
                                                     Item {
                                                         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-                                                        width: wBase.implicitWidth * wordFill; clip: true
-                                                        Text { text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: singing ? "#e6ffed" : "#ffffff" }
+                                                        width: parent.width * wordFill; clip: true
+                                                        Text { width: wBase.width; wrapMode: Text.Wrap; text: modelData; font.family: "Inter"; font.pixelSize: nowView.activeLyrPx; font.weight: Font.ExtraBold; color: singing ? "#e6ffed" : "#ffffff" }
                                                     }
                                                 }
                                             }
@@ -1129,23 +1261,18 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Bottom-right controls inside Lyrics pane: Romaji toggle + status pill
-                            Row {
+                            // Minimal bottom-right Romaji toggle inside Lyrics pane
+                            Rectangle {
                                 visible: music.lyricsFound
                                 anchors.right: parent.right; anchors.bottom: parent.bottom
-                                anchors.margins: 10; spacing: 8
-                                Rectangle {
-                                    height: 24; width: romLbl.implicitWidth + 16; radius: 12
-                                    color: music.showRomaji ? Qt.rgba(0.19, 0.82, 0.35, 0.28) : Qt.rgba(1, 1, 1, 0.10)
-                                    border.width: 1; border.color: music.showRomaji ? "#30d158" : Qt.rgba(1,1,1,0.16)
-                                    Text { id: romLbl; anchors.centerIn: parent; text: "あ Romaji"; color: music.showRomaji ? "#7ae594" : Qt.rgba(1,1,1,0.72); font.family: "Inter"; font.pixelSize: 10; font.weight: Font.Medium }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.toggleRomaji() }
-                                }
-                                Rectangle {
-                                    height: 24; width: lyrMetaLbl.implicitWidth + 16; radius: 12
-                                    color: Qt.rgba(1, 1, 1, 0.10)
-                                    Text { id: lyrMetaLbl; anchors.centerIn: parent; text: music.lyricsSynced ? "Synced · Letter sweep" : "Plain lyrics"; color: Qt.rgba(1,1,1,0.62); font.family: "Inter"; font.pixelSize: 10 }
-                                }
+                                anchors.margins: 12
+                                height: 24; width: romLbl.implicitWidth + 16; radius: 12
+                                color: music.showRomaji ? Qt.rgba(0.19, 0.82, 0.35, 0.28) : Qt.rgba(1, 1, 1, 0.08)
+                                border.width: 1; border.color: music.showRomaji ? "#30d158" : Qt.rgba(1,1,1,0.12)
+                                opacity: music.showRomaji || romHover.containsMouse ? 1.0 : 0.45
+                                Behavior on opacity { NumberAnimation { duration: 160 } }
+                                Text { id: romLbl; anchors.centerIn: parent; text: "あ Romaji"; color: music.showRomaji ? "#7ae594" : Qt.rgba(1,1,1,0.78); font.family: "Inter"; font.pixelSize: 10; font.weight: Font.Medium }
+                                MouseArea { id: romHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.toggleRomaji() }
                             }
                         }
 

@@ -290,7 +290,10 @@ void MusicBackend::refreshState() {
     m_artist = res.value(QStringLiteral("artist")).toString();
     m_album = res.value(QStringLiteral("album")).toString();
     m_artUrl = res.value(QStringLiteral("art_url")).toString();
-    m_volume = res.value(QStringLiteral("volume")).toInt();
+    const int newVol = res.value(QStringLiteral("volume")).toInt();
+    if (!m_volHoldClock.isValid() || m_volHoldClock.elapsed() > 1600) {
+        m_volume = newVol;
+    }
     m_shuffle = res.value(QStringLiteral("shuffle")).toBool();
     m_repeatMode = res.value(QStringLiteral("repeat")).toString(QStringLiteral("off"));
     m_liked = res.value(QStringLiteral("liked")).toBool();
@@ -359,6 +362,7 @@ void MusicBackend::seekDelta(int deltaMs) {
 
 void MusicBackend::setVolumeLevel(int pct) {
     m_volume = qBound(0, pct, 100);
+    m_volHoldClock.restart();
     emit stateChanged();
     if (m_mockMode) return;
     request({{QStringLiteral("cmd"), QStringLiteral("volume")}, {QStringLiteral("value"), m_volume}});
@@ -649,10 +653,12 @@ void MusicBackend::openSpotifyClient() {
 
 int MusicBackend::activeLyricIndex() const {
     if (!m_lyricsSynced || m_lyricsLines.isEmpty()) return -1;
+    // Slight onset lead (+120ms) so line activation lands on the vocal attack.
+    const int pos = m_positionMs + 120;
     int active = -1;
     for (int i = 0; i < m_lyricsLines.size(); ++i) {
         const int ts = m_lyricsLines[i].toMap().value(QStringLiteral("time_ms")).toInt();
-        if (m_positionMs >= ts) active = i;
+        if (pos >= ts) active = i;
         else break;
     }
     return active;
@@ -664,9 +670,12 @@ double MusicBackend::activeLyricProgress() const {
     const int startMs = m_lyricsLines[idx].toMap().value(QStringLiteral("time_ms")).toInt();
     int endMs = (idx + 1 < m_lyricsLines.size())
         ? m_lyricsLines[idx + 1].toMap().value(QStringLiteral("time_ms")).toInt()
-        : qMin(m_durationMs > startMs ? m_durationMs : (startMs + 5000), startMs + 6000);
-    const int span = qBound(800, endMs - startMs, 6500);
-    return qBound(0.0, static_cast<double>(m_positionMs - startMs) / span, 1.0);
+        : qMin(m_durationMs > startMs ? m_durationMs : (startMs + 4200), startMs + 5000);
+    // LRCLIB timestamps are line-level and include pauses before the next line;
+    // sweep across ~78% of the gap (max 4.2s) so pronunciation finishes with the vocal.
+    const int gap = qMax(700, endMs - startMs);
+    const int span = qBound(650, static_cast<int>(gap * 0.78), 4200);
+    return qBound(0.0, static_cast<double>((m_positionMs + 120) - startMs) / span, 1.0);
 }
 
 bool MusicBackend::isInstrumental() const {
