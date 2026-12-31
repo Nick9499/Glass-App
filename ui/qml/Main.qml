@@ -1369,19 +1369,48 @@ ApplicationWindow {
                             width: ListView.view.width; height: 60; radius: 14
                             color: modelData.active ? Qt.rgba(0.11, 0.73, 0.33, 0.18) : Qt.rgba(1,1,1,0.06)
                             border.width: 1; border.color: modelData.active ? "#30d158" : Qt.rgba(1,1,1,0.10)
-                            RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 14
-                                Text { text: modelData.type === "Smartphone" ? "📱" : "💻"; font.pixelSize: 20 }
+                            Item {
+                                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16
+                                Canvas {
+                                    id: devIcon
+                                    width: 22; height: 22; antialiasing: true
+                                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                    property string dtype: modelData.type || "Computer"
+                                    property bool act: Boolean(modelData.active)
+                                    onDtypeChanged: requestPaint()
+                                    onActChanged: requestPaint()
+                                    onPaint: {
+                                        var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                        var col = act ? "#30d158" : "#f5f5f7"
+                                        c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1.6; c.lineCap = "round"; c.lineJoin = "round"
+                                        if (dtype === "Smartphone") {
+                                            c.beginPath(); c.roundedRect(6, 2.5, 10, 17, 2.2, 2.2); c.stroke()
+                                            c.beginPath(); c.arc(11, 16.3, 0.9, 0, Math.PI * 2); c.fill()
+                                        } else if (dtype === "Speaker") {
+                                            c.beginPath(); c.roundedRect(5, 2.5, 12, 17, 2.2, 2.2); c.stroke()
+                                            c.beginPath(); c.arc(11, 7, 1.3, 0, Math.PI * 2); c.stroke()
+                                            c.beginPath(); c.arc(11, 13.5, 3.2, 0, Math.PI * 2); c.stroke()
+                                        } else {
+                                            c.beginPath(); c.roundedRect(2.5, 4, 17, 11.5, 1.8, 1.8); c.stroke()
+                                            c.beginPath(); c.moveTo(1.5, 17.5); c.lineTo(20.5, 17.5); c.stroke()
+                                        }
+                                    }
+                                }
                                 ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 2
-                                    Text { text: modelData.name || ""; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                    Text { text: (modelData.type || "Device") + (modelData.active ? "  ·  Active" : ""); color: modelData.active ? "#30d158" : Qt.rgba(1,1,1,0.52); font.family: "Inter"; font.pixelSize: 11 }
+                                    anchors.left: devIcon.right; anchors.leftMargin: 14
+                                    anchors.right: switchBtn.visible ? switchBtn.left : parent.right; anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name || ""; color: "#f5f5f7"; font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: (modelData.type || "Device") + (modelData.active ? "  ·  Active" : ""); color: modelData.active ? "#30d158" : Qt.rgba(1,1,1,0.52); font.family: "Inter"; font.pixelSize: 11 }
                                 }
                                 Rectangle {
+                                    id: switchBtn
                                     visible: !modelData.active
-                                    Layout.preferredWidth: 82; Layout.preferredHeight: 28; radius: 8; color: "#1db954"
+                                    width: 82; height: 28; radius: 8; color: swM.containsMouse ? "#25d061" : "#1db954"
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                     Text { anchors.centerIn: parent; text: "Switch"; color: "#0b0f0c"; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: music.transferDevice(modelData.id) }
+                                    MouseArea { id: swM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: music.transferDevice(modelData.id) }
                                 }
                             }
                         }
